@@ -35,6 +35,11 @@
       70% { box-shadow: 0 0 0 20px rgba(244, 63, 94, 0); }
       100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0); }
     }
+    @keyframes radarPulseAmber {
+      0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.85); }
+      70% { box-shadow: 0 0 0 22px rgba(245, 158, 11, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+    }
     .marker-hider {
       background: #10b981;
       border: 2px solid #ecfdf5;
@@ -46,6 +51,18 @@
       border: 2px solid #fff1f2;
       border-radius: 9999px;
       animation: radarPulseCrimson 1.6s infinite;
+    }
+    .marker-tag-site {
+      background: #f59e0b;
+      border: 2px solid #fef3c7;
+      border-radius: 9999px;
+      color: #090d16;
+      font-weight: 900;
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      animation: radarPulseAmber 2.2s infinite;
     }
     .hold-fill { transition: width 0.05s linear; }
   </style>
@@ -86,7 +103,7 @@
 
       <div class="bg-[#111827] border border-slate-800 rounded-2xl p-4 shadow-xl">
         <span class="text-xs font-mono font-bold text-cyan-400 tracking-wider block mb-1.5">02 // DEPLOY NEW OPERATION</span>
-        <p class="text-xs text-slate-400 mb-3 leading-relaxed">Create a private 4-letter lobby, configure GPS ping intervals, and spin the wheel to pick the initial Seeker.</p>
+        <p class="text-xs text-slate-400 mb-3 leading-relaxed">Create a private 4-letter lobby, configure GPS ping intervals & proximity auto-tag range, and spin the wheel.</p>
         <button id="btn-create" type="button"
           class="w-full py-3.5 rounded-xl font-mono font-extrabold text-sm tracking-wider text-slate-950 bg-gradient-to-r from-emerald-400 to-cyan-400 active:scale-[0.98] transition shadow-lg shadow-emerald-500/20">
           + CREATE HOST LOBBY
@@ -96,7 +113,7 @@
       <div class="bg-[#111827] border border-slate-800 rounded-2xl p-4 shadow-xl">
         <span class="text-xs font-mono font-bold text-cyan-400 tracking-wider block mb-2">03 // JOIN SQUAD LOBBY</span>
         <div class="flex gap-2.5">
-          <input id="input-code" type="text" maxlength="4" placeholder="CODE" autocapitalize="characters"
+          <input id="input-code" type="text" maxlength="4" placeholder="CODE" autocapitalize="characters" autocomplete="off" autocorrect="off"
             class="w-1/2 bg-[#090d16] border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-3 text-center font-mono font-extrabold text-lg tracking-[0.25em] uppercase text-white outline-none" />
           <button id="btn-join" type="button"
             class="w-1/2 py-3 rounded-xl font-mono font-bold text-sm tracking-wider bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 active:scale-[0.98] transition">
@@ -140,9 +157,26 @@
           <div>
             <label class="block text-[10px] font-mono text-slate-400 mb-1">HEAD START</label>
             <select id="select-headstart" class="w-full bg-[#090d16] border border-slate-700 rounded-lg px-2.5 py-2 text-xs font-mono text-white">
+              <option value="15">15 Seconds</option>
               <option value="30">30 Seconds</option>
               <option value="60" selected>60 Seconds</option>
               <option value="120">2 Minutes</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-mono text-slate-400 mb-1">AUTO-TAG RANGE</label>
+            <select id="select-tag-range" class="w-full bg-[#090d16] border border-slate-700 rounded-lg px-2.5 py-2 text-xs font-mono text-white">
+              <option value="10">10 Meters</option>
+              <option value="15" selected>15 Meters</option>
+              <option value="25">25 Meters</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-mono text-slate-400 mb-1">TAG HOLD TIME</label>
+            <select id="select-tag-time" class="w-full bg-[#090d16] border border-slate-700 rounded-lg px-2.5 py-2 text-xs font-mono text-white">
+              <option value="3">3 Seconds</option>
+              <option value="5" selected>5 Seconds</option>
+              <option value="10">10 Seconds</option>
             </select>
           </div>
         </div>
@@ -181,13 +215,27 @@
           <p id="role-sub" class="text-[11px] text-slate-300">Stay hidden. Next radar ping soon.</p>
         </div>
         <div class="text-right">
-          <span class="text-[10px] font-mono text-slate-400 block">NEXT PING</span>
+          <span id="timer-caption" class="text-[10px] font-mono text-slate-400 block">NEXT PING</span>
           <span id="ping-timer" class="font-mono font-black text-xl text-white">05:00</span>
         </div>
       </div>
 
+      <!-- PROXIMITY DANGER WARNING (SHOWN WHEN SEEKER IS IN RANGE) -->
+      <div id="proximity-alert" class="hidden rounded-2xl p-3 border-2 border-rose-500 bg-rose-950/80 animate-pulse">
+        <div class="flex items-center justify-between text-xs font-mono font-extrabold text-rose-300 mb-1.5">
+          <span id="proximity-text">SEEKER DETECTED NEARBY!</span>
+          <span id="proximity-countdown">5s</span>
+        </div>
+        <div class="w-full h-2 rounded-full bg-slate-900 overflow-hidden">
+          <div id="proximity-bar" class="h-full bg-rose-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- TAG EVENT BROADCAST BANNER -->
+      <div id="tag-toast" class="hidden rounded-2xl p-3 border border-amber-500/60 bg-amber-950/60 text-amber-200 text-xs font-mono font-bold"></div>
+
       <!-- RADAR MAP -->
-      <div class="relative rounded-2xl overflow-hidden border border-slate-800 h-[340px] bg-[#070b12]">
+      <div class="relative rounded-2xl overflow-hidden border border-slate-800 h-[350px] bg-[#070b12]">
         <div id="map" class="w-full h-full z-10"></div>
         <button id="btn-ping-now" type="button" class="hidden absolute bottom-3 right-3 z-20 px-3 py-2 rounded-xl bg-slate-900/90 border border-cyan-500/50 text-cyan-300 font-mono text-xs font-bold shadow-lg">
           FORCE PING
@@ -195,18 +243,16 @@
       </div>
 
       <!-- ACTION CONTROLS -->
-      <div class="grid grid-cols-2 gap-2.5">
-        <button id="btn-tagged" type="button" class="py-3.5 rounded-xl font-mono font-extrabold text-xs tracking-wider bg-rose-600/20 border border-rose-500/50 text-rose-300 active:scale-95">
-          I WAS TAGGED
-        </button>
-        <button id="btn-pocket" type="button" class="py-3.5 rounded-xl font-mono font-extrabold text-xs tracking-wider bg-slate-800 border border-slate-700 text-slate-200 active:scale-95">
-          POCKET LOCK
-        </button>
-      </div>
+      <button id="btn-pocket" type="button" class="w-full py-3.5 rounded-xl font-mono font-extrabold text-xs tracking-wider bg-slate-800 border border-slate-700 text-slate-200 active:scale-95">
+        POCKET LOCK (KEEP GPS AWAKE)
+      </button>
 
       <!-- LIVE STATUS LIST -->
       <div class="bg-[#111827] border border-slate-800 rounded-2xl p-3.5">
-        <span class="text-[11px] font-mono font-bold text-slate-400 block mb-2">SQUAD TELEMETRY</span>
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[11px] font-mono font-bold text-slate-400">SQUAD TELEMETRY</span>
+          <span id="tag-rules-badge" class="text-[10px] font-mono text-amber-400">AUTO-TAG: 15m / 5s</span>
+        </div>
         <ul id="game-roster" class="flex flex-col gap-1.5 text-xs font-mono"></ul>
       </div>
 
@@ -227,33 +273,56 @@
   </div>
 
   <script>
-    // 1. FIREBASE CONFIGURATION (Liskeard / Europe-West1 + Standard Fallback)
-    const firebaseConfig = {
-      apiKey: "AIzaSyDummyKeyReplaceIfNeeded",
-      authDomain: "ping-ops-eda34.firebaseapp.com",
-      databaseURL: "https://ping-ops-eda34-default-rtdb.europe-west1.firebasedatabase.app",
-      projectId: "ping-ops-eda34",
-      storageBucket: "ping-ops-eda34.appspot.com",
-      appId: "1:000000000000:web:pingops"
-    };
+    // 1. AUTO-DETECT FIREBASE DATABASE URL & INITIALIZE
+    const CANDIDATE_DB_URLS = [
+      "https://ping-ops-eda34-default-rtdb.europe-west1.firebasedatabase.app",
+      "https://ping-ops-eda34-default-rtdb.firebaseio.com"
+    ];
 
     let db = null;
+    let activeDbUrl = CANDIDATE_DB_URLS[0];
     let isConnected = false;
 
-    try {
-      firebase.initializeApp(firebaseConfig);
-      db = firebase.database();
-      // Force long-polling fallback if WebSockets stall on iOS PWA / mobile networks
-      if (firebase.database.INTERNAL && firebase.database.INTERNAL.forceLongPolling) {
-        firebase.database.INTERNAL.forceLongPolling();
+    async function resolveDatabaseURL() {
+      for (const url of CANDIDATE_DB_URLS) {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 3000);
+          const res = await fetch(`${url}/.json?shallow=true`, { signal: controller.signal });
+          clearTimeout(timer);
+          if (res.ok) return url;
+        } catch (e) {
+          // Try next URL
+        }
       }
-      db.ref(".info/connected").on("value", (snap) => {
-        isConnected = !!snap.val();
-        updateSyncBadge(isConnected);
-      });
-    } catch (e) {
-      console.error("Firebase init error:", e);
+      return CANDIDATE_DB_URLS[0];
     }
+
+    const dbReady = (async () => {
+      activeDbUrl = await resolveDatabaseURL();
+      const firebaseConfig = {
+        apiKey: "AIzaSyDummyKeyReplaceIfNeeded",
+        authDomain: "ping-ops-eda34.firebaseapp.com",
+        databaseURL: activeDbUrl,
+        projectId: "ping-ops-eda34",
+        storageBucket: "ping-ops-eda34.appspot.com",
+        appId: "1:000000000000:web:pingops"
+      };
+      try {
+        firebase.initializeApp(firebaseConfig);
+        if (firebase.database.INTERNAL && firebase.database.INTERNAL.forceLongPolling) {
+          firebase.database.INTERNAL.forceLongPolling();
+        }
+        db = firebase.database();
+        db.ref(".info/connected").on("value", (snap) => {
+          isConnected = !!snap.val();
+          updateSyncBadge(isConnected);
+        });
+      } catch (e) {
+        console.error("Firebase init error:", e);
+        showError("FIREBASE INIT ERROR: " + e.message);
+      }
+    })();
 
     function updateSyncBadge(online) {
       const badge = document.getElementById("sync-badge");
@@ -276,13 +345,18 @@
       name: localStorage.getItem("pingops_name") || "",
       roomCode: null,
       isHost: false,
-      lat: 50.4535, // Default Liskeard fallback if indoor GPS delays
+      lat: 50.4535,
       lng: -4.4649,
       gpsLocked: false,
       roomData: null,
       map: null,
       markers: {},
-      timerInterval: null
+      markerRoles: {},
+      tagMarkers: {},
+      seenTagIds: {},
+      proximitySeconds: 0,
+      botProximity: {},
+      gameLoopInterval: null
     };
 
     const nameInput = document.getElementById("input-name");
@@ -313,7 +387,7 @@
           const pill = document.getElementById("gps-pill");
           if (pill) pill.textContent = "GPS FALLBACK";
         },
-        { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+        { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
       );
     }
     startGPS();
@@ -323,7 +397,14 @@
       const el = document.getElementById("error-banner");
       el.textContent = msg;
       el.classList.remove("hidden");
-      setTimeout(() => el.classList.add("hidden"), 4000);
+      setTimeout(() => el.classList.add("hidden"), 5000);
+    }
+
+    function showTagToast(msg) {
+      const el = document.getElementById("tag-toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      setTimeout(() => el.classList.add("hidden"), 7000);
     }
 
     function switchView(viewId) {
@@ -344,75 +425,129 @@
       return code;
     }
 
-    // 5. CREATE & JOIN LOBBY (UNBLOCKED INSTANT HANDLERS)
-    document.getElementById("btn-create").addEventListener("click", () => {
+    function getDistanceMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      return R * c;
+    }
+
+    // 5. CREATE & JOIN LOBBY (WITH INSTANT FEEDBACK & REST FALLBACK)
+    document.getElementById("btn-create").addEventListener("click", async () => {
       const callsign = nameInput.value.trim();
       if (!callsign) return showError("ENTER A CALLSIGN FIRST.");
-      state.name = callsign;
-      localStorage.setItem("pingops_name", callsign);
+      const btn = document.getElementById("btn-create");
+      btn.disabled = true;
+      btn.textContent = "CREATING LOBBY...";
 
-      const code = genCode();
-      state.roomCode = code;
-      state.isHost = true;
+      try {
+        await dbReady;
+        state.name = callsign;
+        localStorage.setItem("pingops_name", callsign);
 
-      const roomPayload = {
-        code: code,
-        hostId: state.playerId,
-        status: "lobby",
-        pingInterval: 300,
-        headStart: 60,
-        nextPingAt: 0,
-        players: {
-          [state.playerId]: {
-            id: state.playerId,
-            name: callsign,
-            role: "hider",
-            lat: state.lat,
-            lng: state.lng,
-            pingLat: state.lat,
-            pingLng: state.lng,
-            isBot: false
+        const code = genCode();
+        state.roomCode = code;
+        state.isHost = true;
+
+        const roomPayload = {
+          code: code,
+          hostId: state.playerId,
+          status: "lobby",
+          pingInterval: 300,
+          headStart: 60,
+          tagRange: 15,
+          tagTime: 5,
+          headStartEndsAt: 0,
+          nextPingAt: 0,
+          players: {
+            [state.playerId]: {
+              id: state.playerId,
+              name: callsign,
+              role: "hider",
+              lat: state.lat,
+              lng: state.lng,
+              pingLat: state.lat,
+              pingLng: state.lng,
+              isBot: false
+            }
           }
-        }
-      };
+        };
 
-      if (db) {
-        db.ref(`rooms/${code}`).set(roomPayload).catch((err) => showError("DB ERROR: " + err.message));
-        listenToRoom(code);
+        if (db) {
+          await db.ref(`rooms/${code}`).set(roomPayload);
+          listenToRoom(code);
+        }
+        enterLobbyUI(code);
+      } catch (err) {
+        showError("CREATE ERROR: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "+ CREATE HOST LOBBY";
       }
-      enterLobbyUI(code);
     });
 
-    document.getElementById("btn-join").addEventListener("click", () => {
+    document.getElementById("btn-join").addEventListener("click", async () => {
       const callsign = nameInput.value.trim();
-      const code = document.getElementById("input-code").value.trim().toUpperCase();
+      const code = document.getElementById("input-code").value.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
       if (!callsign) return showError("ENTER A CALLSIGN FIRST.");
       if (code.length !== 4) return showError("ENTER A 4-LETTER ROOM CODE.");
 
-      state.name = callsign;
-      localStorage.setItem("pingops_name", callsign);
-      state.roomCode = code;
-      state.isHost = false;
+      const btn = document.getElementById("btn-join");
+      btn.disabled = true;
+      btn.textContent = "JOINING...";
 
-      if (db) {
-        db.ref(`rooms/${code}`).once("value").then((snap) => {
-          if (!snap.exists()) {
-            showError("LOBBY " + code + " NOT FOUND.");
-            return;
-          }
-          db.ref(`rooms/${code}/players/${state.playerId}`).set({
-            id: state.playerId,
-            name: callsign,
-            role: "hider",
-            lat: state.lat,
-            lng: state.lng,
-            pingLat: state.lat,
-            pingLng: state.lng,
-            isBot: false
-          });
+      try {
+        await dbReady;
+        state.name = callsign;
+        localStorage.setItem("pingops_name", callsign);
+
+        // Verify room via fast REST check first so JOIN never hangs silently
+        const checkRes = await fetch(`${activeDbUrl}/rooms/${code}.json`);
+        if (!checkRes.ok) throw new Error("DATABASE UNREACHABLE (" + checkRes.status + ")");
+        const existingRoom = await checkRes.json();
+
+        if (!existingRoom) {
+          showError('LOBBY "' + code + '" NOT FOUND. CHECK THE CODE.');
+          return;
+        }
+
+        state.roomCode = code;
+        state.isHost = false;
+
+        const playerData = {
+          id: state.playerId,
+          name: callsign,
+          role: "hider",
+          lat: state.lat,
+          lng: state.lng,
+          pingLat: state.lat,
+          pingLng: state.lng,
+          isBot: false
+        };
+
+        // Write player via REST first to guarantee immediate join, then attach live listener
+        const putRes = await fetch(`${activeDbUrl}/rooms/${code}/players/${state.playerId}.json`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(playerData)
+        });
+        if (!putRes.ok) throw new Error("FAILED TO JOIN LOBBY.");
+
+        if (db) {
           listenToRoom(code);
-          enterLobbyUI(code);
-        }).catch((err) => showError("JOIN ERROR: " + err.message));
+        }
+        enterLobbyUI(code);
+      } catch (err) {
+        showError("JOIN ERROR: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "JOIN GAME";
       }
     });
 
@@ -421,12 +556,16 @@
       if (state.isHost) {
         document.getElementById("host-controls").classList.remove("hidden");
         document.getElementById("host-controls").classList.add("flex");
+      } else {
+        document.getElementById("host-controls").classList.add("hidden");
+        document.getElementById("host-controls").classList.remove("flex");
       }
       switchView("view-lobby");
     }
 
     // 6. REALTIME ROOM LISTENER
     function listenToRoom(code) {
+      db.ref(`rooms/${code}`).off();
       db.ref(`rooms/${code}`).on("value", (snap) => {
         const data = snap.val();
         if (!data) return;
@@ -444,7 +583,10 @@
           switchView("view-game");
           initMapIfNeeded();
           updateGameView(data);
+          ensureGameLoopRunning();
         } else if (data.status === "lobby") {
+          stopGameLoop();
+          clearMapMarkers();
           switchView("view-lobby");
         }
       });
@@ -468,29 +610,31 @@
 
     // 7. HOST ACTIONS: TEST BOT & SEEKER WHEEL
     document.getElementById("btn-add-bot").addEventListener("click", () => {
-      if (!state.isHost || !state.roomCode) return;
+      if (!state.isHost || !state.roomCode || !db) return;
       const botId = "bot_" + Math.floor(Math.random() * 900 + 100);
       db.ref(`rooms/${state.roomCode}/players/${botId}`).set({
         id: botId,
         name: "thecbamw bot",
         role: "hider",
-        lat: state.lat + (Math.random() - 0.5) * 0.003,
-        lng: state.lng + (Math.random() - 0.5) * 0.003,
-        pingLat: state.lat + 0.001,
-        pingLng: state.lng + 0.001,
+        lat: state.lat + (Math.random() - 0.5) * 0.001,
+        lng: state.lng + (Math.random() - 0.5) * 0.001,
+        pingLat: state.lat + 0.0005,
+        pingLng: state.lng + 0.0005,
         isBot: true
       });
     });
 
     document.getElementById("btn-spin-start").addEventListener("click", () => {
-      if (!state.isHost || !state.roomData) return;
+      if (!state.isHost || !state.roomData || !db) return;
       const players = Object.values(state.roomData.players || {});
       if (players.length < 2) return showError("NEED AT LEAST 2 OPERATORS (OR ADD TEST BOT).");
 
       const pingSec = parseInt(document.getElementById("select-ping").value, 10);
       const headSec = parseInt(document.getElementById("select-headstart").value, 10);
+      const tagRange = parseInt(document.getElementById("select-tag-range").value, 10);
+      const tagTime = parseInt(document.getElementById("select-tag-time").value, 10);
 
-      db.ref(`rooms/${state.roomCode}`).update({ status: "spinning" });
+      db.ref(`rooms/${state.roomCode}`).update({ status: "spinning", tagEvents: null });
 
       let ticks = 0;
       const spinTimer = setInterval(() => {
@@ -500,6 +644,7 @@
         if (ticks > 14) {
           clearInterval(spinTimer);
           const chosen = players[Math.floor(Math.random() * players.length)];
+          const now = Date.now();
           const updates = {};
           players.forEach((p) => {
             updates[`players/${p.id}/role`] = p.id === chosen.id ? "seeker" : "hider";
@@ -508,13 +653,16 @@
           });
           updates["status"] = "active";
           updates["pingInterval"] = pingSec;
-          updates["nextPingAt"] = Date.now() + headSec * 1000;
+          updates["tagRange"] = tagRange;
+          updates["tagTime"] = tagTime;
+          updates["headStartEndsAt"] = now + headSec * 1000;
+          updates["nextPingAt"] = now + headSec * 1000;
           db.ref(`rooms/${state.roomCode}`).update(updates);
         }
       }, 140);
     });
 
-    // 8. MAP & GAMEPLAY LOOP
+    // 8. MAP, PROXIMITY AUTO-TAG & TAG SITE MARKERS
     function initMapIfNeeded() {
       if (state.map) {
         setTimeout(() => state.map.invalidateSize(), 150);
@@ -527,10 +675,27 @@
       }).addTo(state.map);
     }
 
+    function clearMapMarkers() {
+      if (!state.map) return;
+      Object.values(state.markers).forEach((m) => state.map.removeLayer(m));
+      Object.values(state.tagMarkers).forEach((arr) => arr.forEach((layer) => state.map.removeLayer(layer)));
+      state.markers = {};
+      state.markerRoles = {};
+      state.tagMarkers = {};
+      state.seenTagIds = {};
+      state.proximitySeconds = 0;
+      state.botProximity = {};
+      document.getElementById("proximity-alert").classList.add("hidden");
+    }
+
     function updateGameView(data) {
       const players = Object.values(data.players || {});
-      const me = data.players[state.playerId];
+      const me = data.players ? data.players[state.playerId] : null;
       if (!me) return;
+
+      const tagRange = data.tagRange || 15;
+      const tagTime = data.tagTime || 5;
+      document.getElementById("tag-rules-badge").textContent = `AUTO-TAG: ${tagRange}m / ${tagTime}s`;
 
       const banner = document.getElementById("role-banner");
       const roleLabel = document.getElementById("role-label");
@@ -540,12 +705,13 @@
         banner.className = "rounded-2xl p-3.5 border flex items-center justify-between bg-rose-950/50 border-rose-500/50";
         roleLabel.className = "font-mono font-black text-base tracking-wider text-rose-400";
         roleLabel.textContent = "SEEKER // HUNT";
-        roleSub.textContent = "Track last known radar pings & tag hiders.";
+        roleSub.textContent = `Get within ${tagRange}m of a hider for ${tagTime}s to tag them.`;
+        document.getElementById("proximity-alert").classList.add("hidden");
       } else {
         banner.className = "rounded-2xl p-3.5 border flex items-center justify-between bg-emerald-950/40 border-emerald-500/40";
         roleLabel.className = "font-mono font-black text-base tracking-wider text-emerald-400";
         roleLabel.textContent = "HIDER // EVADE";
-        roleSub.textContent = "Relocate after every radar ping.";
+        roleSub.textContent = `Stay >${tagRange}m from Seekers. Seekers are live on radar.`;
       }
 
       if (state.isHost) {
@@ -553,23 +719,30 @@
         document.getElementById("btn-end-game").classList.remove("hidden");
       }
 
-      // Render markers
+      // Render player markers
       const rosterEl = document.getElementById("game-roster");
       rosterEl.innerHTML = "";
       players.forEach((p) => {
         const isSeeker = p.role === "seeker";
-        const lat = isSeeker ? p.lat : (p.pingLat || p.lat);
-        const lng = isSeeker ? p.lng : (p.pingLng || p.lng);
+        const isMe = p.id === state.playerId;
+        // Seekers are always live; Hiders see their own live GPS; Seekers see Hiders' last ping
+        const lat = (isSeeker || isMe) ? p.lat : (p.pingLat || p.lat);
+        const lng = (isSeeker || isMe) ? p.lng : (p.pingLng || p.lng);
 
         if (state.map && lat && lng) {
+          const icon = L.divIcon({
+            className: isSeeker ? "marker-seeker" : "marker-hider",
+            iconSize: [16, 16]
+          });
           if (!state.markers[p.id]) {
-            const icon = L.divIcon({
-              className: isSeeker ? "marker-seeker" : "marker-hider",
-              iconSize: [16, 16]
-            });
             state.markers[p.id] = L.marker([lat, lng], { icon }).addTo(state.map).bindTooltip(p.name, { permanent: true, direction: "top" });
+            state.markerRoles[p.id] = p.role;
           } else {
             state.markers[p.id].setLatLng([lat, lng]);
+            if (state.markerRoles[p.id] !== p.role) {
+              state.markers[p.id].setIcon(icon);
+              state.markerRoles[p.id] = p.role;
+            }
           }
         }
 
@@ -579,25 +752,154 @@
         rosterEl.appendChild(row);
       });
 
-      startPingCountdown(data);
+      // Render TAG SITE markers so remaining hiders see where anyone was tagged
+      const tagEvents = data.tagEvents || {};
+      Object.entries(tagEvents).forEach(([eventId, ev]) => {
+        if (!state.seenTagIds[eventId]) {
+          state.seenTagIds[eventId] = true;
+          showTagToast(`TAG ALERT: ${ev.victimName} was caught! Spot marked on radar.`);
+        }
+        if (state.map && !state.tagMarkers[eventId] && ev.lat && ev.lng) {
+          const timeStr = new Date(ev.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          const tagIcon = L.divIcon({
+            className: "marker-tag-site",
+            html: "X",
+            iconSize: [22, 22]
+          });
+          const marker = L.marker([ev.lat, ev.lng], { icon: tagIcon })
+            .addTo(state.map)
+            .bindTooltip(`TAGGED: ${ev.victimName} (${timeStr})`, { permanent: true, direction: "bottom" });
+          const circle = L.circle([ev.lat, ev.lng], {
+            radius: tagRange,
+            color: "#f59e0b",
+            fillColor: "#f59e0b",
+            fillOpacity: 0.15,
+            weight: 1.5,
+            dashArray: "4 4"
+          }).addTo(state.map);
+          state.tagMarkers[eventId] = [marker, circle];
+        }
+      });
     }
 
-    function startPingCountdown(data) {
-      if (state.timerInterval) clearInterval(state.timerInterval);
-      state.timerInterval = setInterval(() => {
-        const diff = Math.max(0, Math.floor((data.nextPingAt - Date.now()) / 1000));
-        const mins = String(Math.floor(diff / 60)).padStart(2, "0");
-        const secs = String(diff % 60).padStart(2, "0");
-        document.getElementById("ping-timer").textContent = `${mins}:${secs}`;
+    function ensureGameLoopRunning() {
+      if (state.gameLoopInterval) return;
+      state.gameLoopInterval = setInterval(gameTick, 1000);
+    }
 
-        if (diff === 0 && state.isHost) {
-          triggerRadarPing();
+    function stopGameLoop() {
+      if (state.gameLoopInterval) {
+        clearInterval(state.gameLoopInterval);
+        state.gameLoopInterval = null;
+      }
+    }
+
+    function gameTick() {
+      const data = state.roomData;
+      if (!data || data.status !== "active") return;
+
+      const now = Date.now();
+      const headStartEnds = data.headStartEndsAt || 0;
+      const inHeadStart = now < headStartEnds;
+
+      // 1. Update Countdown Timer
+      const targetTime = inHeadStart ? headStartEnds : (data.nextPingAt || now);
+      const diff = Math.max(0, Math.floor((targetTime - now) / 1000));
+      const mins = String(Math.floor(diff / 60)).padStart(2, "0");
+      const secs = String(diff % 60).padStart(2, "0");
+      document.getElementById("timer-caption").textContent = inHeadStart ? "HEAD START" : "NEXT PING";
+      document.getElementById("ping-timer").textContent = `${mins}:${secs}`;
+
+      if (!inHeadStart && diff === 0 && state.isHost) {
+        triggerRadarPing();
+      }
+
+      // 2. Proximity Auto-Tag Check (Active only after Head Start ends)
+      if (inHeadStart) return;
+
+      const players = Object.values(data.players || {});
+      const seekers = players.filter((p) => p.role === "seeker");
+      const me = data.players ? data.players[state.playerId] : null;
+      const tagRange = data.tagRange || 15;
+      const tagTime = data.tagTime || 5;
+
+      // Check local player if Hider
+      if (me && me.role === "hider" && seekers.length > 0) {
+        let minDist = Infinity;
+        let nearestSeeker = null;
+        seekers.forEach((s) => {
+          const d = getDistanceMeters(state.lat, state.lng, s.lat, s.lng);
+          if (d < minDist) {
+            minDist = d;
+            nearestSeeker = s;
+          }
+        });
+
+        const alertEl = document.getElementById("proximity-alert");
+        if (minDist <= tagRange) {
+          state.proximitySeconds += 1;
+          const remaining = Math.max(0, tagTime - state.proximitySeconds);
+          const pct = Math.min(100, (state.proximitySeconds / tagTime) * 100);
+          alertEl.classList.remove("hidden");
+          document.getElementById("proximity-text").textContent = `SEEKER ${Math.round(minDist)}m AWAY! RUN!`;
+          document.getElementById("proximity-countdown").textContent = `${remaining}s`;
+          document.getElementById("proximity-bar").style.width = `${pct}%`;
+
+          if (state.proximitySeconds >= tagTime) {
+            state.proximitySeconds = 0;
+            alertEl.classList.add("hidden");
+            executeAutoTag(me, nearestSeeker, state.lat, state.lng);
+          }
+        } else {
+          state.proximitySeconds = 0;
+          alertEl.classList.add("hidden");
         }
-      }, 1000);
+      }
+
+      // Host also checks proximity for Test Bots so solo testing works
+      if (state.isHost && seekers.length > 0) {
+        const botHiders = players.filter((p) => p.isBot && p.role === "hider");
+        botHiders.forEach((bot) => {
+          let minDist = Infinity;
+          let nearestSeeker = null;
+          seekers.forEach((s) => {
+            const d = getDistanceMeters(bot.lat, bot.lng, s.lat, s.lng);
+            if (d < minDist) {
+              minDist = d;
+              nearestSeeker = s;
+            }
+          });
+          if (minDist <= tagRange) {
+            state.botProximity[bot.id] = (state.botProximity[bot.id] || 0) + 1;
+            if (state.botProximity[bot.id] >= tagTime) {
+              state.botProximity[bot.id] = 0;
+              executeAutoTag(bot, nearestSeeker, bot.lat, bot.lng);
+            }
+          } else {
+            state.botProximity[bot.id] = 0;
+          }
+        });
+      }
+    }
+
+    function executeAutoTag(victim, seeker, lat, lng) {
+      if (!state.roomCode || !db) return;
+      const eventId = "tag_" + Date.now() + "_" + victim.id;
+      const updates = {};
+      updates[`players/${victim.id}/role`] = "seeker";
+      updates[`tagEvents/${eventId}`] = {
+        victimId: victim.id,
+        victimName: victim.name,
+        seekerName: seeker ? seeker.name : "Seeker",
+        lat: lat,
+        lng: lng,
+        timestamp: Date.now()
+      };
+      db.ref(`rooms/${state.roomCode}`).update(updates);
     }
 
     function triggerRadarPing() {
-      if (!state.roomData) return;
+      if (!state.roomData || !db) return;
       const players = Object.values(state.roomData.players || {});
       const updates = { nextPingAt: Date.now() + (state.roomData.pingInterval || 300) * 1000 };
       players.forEach((p) => {
@@ -609,13 +911,8 @@
 
     document.getElementById("btn-ping-now").addEventListener("click", triggerRadarPing);
 
-    document.getElementById("btn-tagged").addEventListener("click", () => {
-      if (!state.roomCode) return;
-      db.ref(`rooms/${state.roomCode}/players/${state.playerId}`).update({ role: "seeker" });
-    });
-
     document.getElementById("btn-end-game").addEventListener("click", () => {
-      if (!state.isHost || !state.roomCode) return;
+      if (!state.isHost || !state.roomCode || !db) return;
       db.ref(`rooms/${state.roomCode}`).update({ status: "lobby" });
     });
 
@@ -628,7 +925,9 @@
     document.getElementById("btn-leave-lobby").addEventListener("click", () => {
       if (state.roomCode && db) {
         db.ref(`rooms/${state.roomCode}/players/${state.playerId}`).remove();
+        db.ref(`rooms/${state.roomCode}`).off();
       }
+      stopGameLoop();
       state.roomCode = null;
       switchView("view-home");
     });
