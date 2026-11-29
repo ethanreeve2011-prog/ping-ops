@@ -14,7 +14,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <style>
     * { -webkit-tap-highlight-color: transparent; user-select: none; box-sizing: border-box; }
-    input, select { user-select: text; }
+    input, select, textarea { user-select: text; }
     body {
       background-color: #090d16;
       color: #f3f4f6;
@@ -40,6 +40,10 @@
       70% { box-shadow: 0 0 0 22px rgba(245, 158, 11, 0); }
       100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
     }
+    @keyframes dropFloat {
+      0%, 100% { transform: translateY(0px) scale(1); }
+      50% { transform: translateY(-3px) scale(1.06); }
+    }
     @keyframes stormScreenFlash {
       0%, 100% {
         box-shadow: inset 0 0 70px 25px rgba(239, 68, 68, 0.75);
@@ -50,9 +54,7 @@
         background-color: rgba(220, 38, 38, 0.34);
       }
     }
-    .storm-red-flash {
-      animation: stormScreenFlash 0.85s infinite;
-    }
+    .storm-red-flash { animation: stormScreenFlash 0.85s infinite; }
     .marker-hider {
       background: #10b981;
       border: 2px solid #ecfdf5;
@@ -77,6 +79,20 @@
       justify-content: center;
       animation: radarPulseAmber 2.2s infinite;
     }
+    .drop-pin {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid #fff;
+      box-shadow: 0 0 14px rgba(0, 0, 0, 0.75);
+      animation: dropFloat 2s ease-in-out infinite;
+    }
+    .drop-radar { background: linear-gradient(135deg, #06b6d4, #2563eb); box-shadow: 0 0 16px rgba(6, 182, 212, 0.7); }
+    .drop-freeze { background: linear-gradient(135deg, #38bdf8, #6366f1); box-shadow: 0 0 16px rgba(99, 102, 241, 0.75); }
+    .drop-tracker { background: linear-gradient(135deg, #f43f5e, #f97316); box-shadow: 0 0 16px rgba(244, 63, 94, 0.8); }
     .hold-fill { transition: width 0.05s linear; }
   </style>
 </head>
@@ -93,7 +109,7 @@
       </div>
       <div>
         <h1 class="font-mono font-extrabold text-sm tracking-wider text-white">PING <span class="text-emerald-400">//</span> OPS</h1>
-        <p class="text-[10px] font-mono text-slate-400 tracking-widest">INFECTION PROTOCOL</p>
+        <p id="header-subtitle" class="text-[10px] font-mono text-slate-400 tracking-widest">INFECTION PROTOCOL</p>
       </div>
     </div>
     <div id="sync-badge" class="px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center gap-1.5">
@@ -119,7 +135,7 @@
 
       <div class="bg-[#111827] border border-slate-800 rounded-2xl p-4 shadow-xl">
         <span class="text-xs font-mono font-bold text-cyan-400 tracking-wider block mb-1.5">02 // DEPLOY NEW OPERATION</span>
-        <p class="text-xs text-slate-400 mb-3 leading-relaxed">Create a private 4-letter lobby, configure the moving purple storm, radar pings & tag range, and spin the wheel.</p>
+        <p class="text-xs text-slate-400 mb-3 leading-relaxed">Create a private 4-letter lobby, pick Infection or Last Hider Standing, supply drops, storm size &amp; pings.</p>
         <button id="btn-create" type="button"
           class="w-full py-3.5 rounded-xl font-mono font-extrabold text-sm tracking-wider text-slate-950 bg-gradient-to-r from-emerald-400 to-cyan-400 active:scale-[0.98] transition shadow-lg shadow-emerald-500/20">
           + CREATE HOST LOBBY
@@ -136,6 +152,16 @@
             JOIN GAME
           </button>
         </div>
+      </div>
+
+      <div id="rejoin-banner" class="hidden bg-cyan-500/15 border border-cyan-500/40 rounded-2xl p-3.5 flex items-center justify-between gap-2">
+        <div class="text-xs font-mono text-cyan-200">
+          <span class="block font-bold">PREVIOUS LOBBY FOUND</span>
+          <span id="rejoin-code-text" class="text-[11px] text-cyan-300/80">Code: ----</span>
+        </div>
+        <button id="btn-rejoin" type="button" class="px-3 py-2 rounded-xl bg-cyan-500 text-slate-950 font-mono font-extrabold text-xs active:scale-95">
+          REJOIN
+        </button>
       </div>
 
       <div id="error-banner" class="hidden bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-mono p-3 rounded-xl"></div>
@@ -161,6 +187,17 @@
             + ADD TEST BOT
           </button>
         </div>
+
+        <!-- GAMEMODE SELECTOR -->
+        <div>
+          <label class="block text-[10px] font-mono text-amber-300 mb-1">GAMEMODE</label>
+          <select id="select-gamemode" class="w-full bg-[#090d16] border border-amber-500/40 rounded-lg px-2.5 py-2.5 text-xs font-mono font-bold text-white">
+            <option value="standard" selected>INFECTION PROTOCOL (Standard)</option>
+            <option value="last_hider">LAST HIDER STANDING (30s/30s Clutch)</option>
+          </select>
+          <p id="gamemode-desc" class="text-[10px] text-slate-400 mt-1">Caught hiders join Seekers. Hiders win at 100m storm.</p>
+        </div>
+
         <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label class="block text-[10px] font-mono text-slate-400 mb-1">PING INTERVAL</label>
@@ -211,8 +248,6 @@
           <div>
             <label class="block text-[10px] font-mono text-purple-300 mb-1">STORM START RADIUS</label>
             <select id="select-zone-radius" class="w-full bg-[#090d16] border border-purple-500/40 rounded-lg px-2.5 py-2 text-xs font-mono text-white">
-              <option value="50">50m (Tiny)</option>
-              <option value="100">100m (Park)</option>
               <option value="150">150m (Small)</option>
               <option value="200">200m (Compact)</option>
               <option value="250">250m (Tight)</option>
@@ -271,7 +306,7 @@
         </div>
         <button id="btn-spin-start" type="button"
           class="w-full py-3.5 rounded-xl font-mono font-extrabold text-sm tracking-wider text-slate-950 bg-gradient-to-r from-amber-400 to-rose-500 active:scale-[0.98] transition shadow-lg">
-          SPIN SEEKER WHEEL & LAUNCH
+          SPIN SEEKER WHEEL &amp; LAUNCH
         </button>
       </div>
 
@@ -309,10 +344,26 @@
         </div>
       </div>
 
-      <!-- RADAR PING ACTIVE BANNER -->
+      <!-- LAST HIDER STANDING CLUTCH BANNER -->
+      <div id="clutch-banner" class="hidden rounded-2xl px-3.5 py-2.5 border-2 border-amber-400 bg-amber-950/85 flex items-center justify-between text-xs font-mono font-extrabold text-amber-200 animate-pulse">
+        <span>LAST HIDER STANDING // SURVIVE!</span>
+        <span id="clutch-timer" class="text-base text-white">02:00</span>
+      </div>
+
+      <!-- ACTIVE POWERUP / PING STATUS BANNERS -->
       <div id="ping-active-banner" class="hidden rounded-2xl px-3.5 py-2.5 border border-cyan-400/60 bg-cyan-950/70 flex items-center justify-between text-xs font-mono font-bold text-cyan-200">
-        <span>RADAR PING ACTIVE — ALL POSITIONS REVEALED</span>
+        <span id="ping-active-label">RADAR PING ACTIVE — POSITIONS REVEALED</span>
         <span id="ping-active-secs">20s</span>
+      </div>
+
+      <div id="freeze-banner" class="hidden rounded-2xl px-3.5 py-2.5 border border-indigo-400/70 bg-indigo-950/80 flex items-center justify-between text-xs font-mono font-bold text-indigo-200">
+        <span>PINGS FROZEN (HIDER POWER-UP)</span>
+        <span id="freeze-secs">02:30</span>
+      </div>
+
+      <div id="livetrack-banner" class="hidden rounded-2xl px-3.5 py-2.5 border-2 border-rose-500 bg-rose-950/90 flex items-center justify-between text-xs font-mono font-extrabold text-rose-200 animate-pulse">
+        <span id="livetrack-label">LIVE TRACKER ACTIVE — HIDERS MOVING LIVE!</span>
+        <span id="livetrack-secs">10s</span>
       </div>
 
       <!-- OUTSIDE STORM ZONE WARNING (BRIGHT RED + DIRECTIONAL ARROW) -->
@@ -345,7 +396,7 @@
         </div>
       </div>
 
-      <!-- TAG EVENT BROADCAST BANNER -->
+      <!-- EVENT TOAST BANNER -->
       <div id="tag-toast" class="hidden rounded-2xl p-3 border border-amber-500/60 bg-amber-950/60 text-amber-200 text-xs font-mono font-bold"></div>
 
       <!-- RADAR MAP -->
@@ -357,12 +408,42 @@
         <button id="btn-fit-zone" type="button" class="absolute top-3 right-3 z-20 px-2.5 py-1.5 rounded-xl bg-slate-950/90 border border-purple-500/60 text-purple-200 font-mono text-[11px] font-bold active:scale-95 shadow-lg">
           VIEW ZONE
         </button>
+        <!-- SUPPLY DROP LEGEND -->
+        <div class="absolute bottom-2 left-2 right-2 z-20 flex items-center justify-center gap-2 pointer-events-none">
+          <span class="px-2 py-0.5 rounded-md bg-slate-950/85 border border-cyan-500/50 text-[10px] font-mono text-cyan-300">RADAR: 1-Way Ping</span>
+          <span class="px-2 py-0.5 rounded-md bg-slate-950/85 border border-indigo-400/50 text-[10px] font-mono text-indigo-300">TIMER: Hider Freeze</span>
+          <span class="px-2 py-0.5 rounded-md bg-slate-950/85 border border-rose-500/50 text-[10px] font-mono text-rose-300">TARGET: Seeker Live</span>
+        </div>
       </div>
 
-      <!-- ACTION CONTROLS -->
-      <button id="btn-pocket" type="button" class="w-full py-3.5 rounded-xl font-mono font-extrabold text-xs tracking-wider bg-slate-800 border border-slate-700 text-slate-200 active:scale-95">
-        POCKET LOCK (KEEP GPS AWAKE)
-      </button>
+      <!-- ACTION ROW: POCKET LOCK & TEAM CHAT TOGGLE -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <button id="btn-pocket" type="button" class="py-3.5 rounded-xl font-mono font-extrabold text-xs tracking-wider bg-slate-800 border border-slate-700 text-slate-200 active:scale-95">
+          POCKET LOCK
+        </button>
+        <button id="btn-toggle-chat" type="button" class="relative py-3.5 rounded-xl font-mono font-extrabold text-xs tracking-wider bg-cyan-950/70 border border-cyan-500/50 text-cyan-200 active:scale-95">
+          <span id="chat-btn-label">TEAM CHAT</span>
+          <span id="chat-unread-badge" class="hidden absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-rose-500 text-white text-[10px] font-mono font-black flex items-center justify-center">0</span>
+        </button>
+      </div>
+
+      <!-- TEAM-ONLY CHAT PANEL -->
+      <div id="chat-panel" class="hidden bg-[#111827] border border-slate-700 rounded-2xl p-3.5 flex-col gap-2.5">
+        <div class="flex items-center justify-between">
+          <span id="chat-channel-title" class="text-[11px] font-mono font-bold text-emerald-400">HIDER CHANNEL (PRIVATE)</span>
+          <span class="text-[10px] font-mono text-slate-500">ONLY YOUR TEAM SEES THIS</span>
+        </div>
+        <div id="chat-messages" class="h-36 overflow-y-auto bg-[#090d16] border border-slate-800 rounded-xl p-2.5 flex flex-col gap-1.5 text-xs"></div>
+        <!-- 1-TAP QUICK CALLOUTS -->
+        <div id="quick-callouts" class="flex flex-wrap gap-1.5"></div>
+        <div class="flex gap-2">
+          <input id="chat-input" type="text" maxlength="100" placeholder="Message your team..."
+            class="flex-1 bg-[#090d16] border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-xs text-white outline-none" />
+          <button id="btn-send-chat" type="button" class="px-3.5 py-2 rounded-xl bg-cyan-500 text-slate-950 font-mono font-extrabold text-xs active:scale-95">
+            SEND
+          </button>
+        </div>
+      </div>
 
       <!-- LIVE STATUS LIST -->
       <div class="bg-[#111827] border border-slate-800 rounded-2xl p-3.5">
@@ -378,11 +459,63 @@
       </button>
     </section>
 
+    <!-- VIEW 4: VICTORY SCREEN & LEADERBOARD -->
+    <section id="view-victory" class="hidden flex-col gap-4">
+      <div id="victory-hero" class="rounded-2xl p-6 border-2 text-center shadow-2xl bg-emerald-950/60 border-emerald-400">
+        <span class="text-[10px] font-mono tracking-[0.25em] text-slate-300 uppercase">OPERATION COMPLETE</span>
+        <h2 id="victory-title" class="font-mono font-black text-3xl tracking-wider text-emerald-400 my-2">HIDERS WIN!</h2>
+        <p id="victory-reason" class="text-xs font-mono text-slate-200">Storm reached 100m with Hiders still standing.</p>
+      </div>
+
+      <!-- ROUND AWARDS -->
+      <div class="grid grid-cols-1 gap-2.5">
+        <div class="bg-[#111827] border border-rose-500/40 rounded-2xl p-3.5 flex items-center justify-between">
+          <div>
+            <span class="text-[10px] font-mono font-bold text-rose-400 block">MOST CATCHES</span>
+            <span id="award-hunter-name" class="font-mono font-black text-base text-white">---</span>
+          </div>
+          <span id="award-hunter-stat" class="font-mono font-bold text-xs px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300">0 TAGS</span>
+        </div>
+        <div class="bg-[#111827] border border-emerald-500/40 rounded-2xl p-3.5 flex items-center justify-between">
+          <div>
+            <span class="text-[10px] font-mono font-bold text-emerald-400 block">LONGEST SURVIVING HIDER</span>
+            <span id="award-survivor-name" class="font-mono font-black text-base text-white">---</span>
+          </div>
+          <span id="award-survivor-stat" class="font-mono font-bold text-xs px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300">00:00</span>
+        </div>
+        <div class="bg-[#111827] border border-cyan-500/40 rounded-2xl p-3.5 flex items-center justify-between">
+          <div>
+            <span class="text-[10px] font-mono font-bold text-cyan-400 block">MOST POWER-UPS GRABBED</span>
+            <span id="award-loot-name" class="font-mono font-black text-base text-white">---</span>
+          </div>
+          <span id="award-loot-stat" class="font-mono font-bold text-xs px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300">0 DROPS</span>
+        </div>
+      </div>
+
+      <!-- FULL LEADERBOARD -->
+      <div class="bg-[#111827] border border-slate-800 rounded-2xl p-4">
+        <span class="text-xs font-mono font-bold text-slate-300 block mb-3">ROUND LEADERBOARD</span>
+        <div class="grid grid-cols-12 text-[10px] font-mono text-slate-500 pb-1.5 border-b border-slate-800">
+          <span class="col-span-5">OPERATOR</span>
+          <span class="col-span-2 text-center">TAGS</span>
+          <span class="col-span-3 text-center">LIVED</span>
+          <span class="col-span-2 text-right">DROPS</span>
+        </div>
+        <ul id="victory-leaderboard" class="flex flex-col divide-y divide-slate-800/60 text-xs font-mono"></ul>
+      </div>
+
+      <button id="btn-back-lobby" type="button" class="hidden w-full py-3.5 rounded-xl font-mono font-extrabold text-sm tracking-wider text-slate-950 bg-gradient-to-r from-emerald-400 to-cyan-400 active:scale-[0.98]">
+        RETURN TO LOBBY (HOST)
+      </button>
+      <p id="waiting-host-msg" class="text-center text-xs font-mono text-slate-400">Waiting for Host to return to lobby...</p>
+    </section>
+
   </main>
 
   <!-- POCKET LOCK OVERLAY -->
   <div id="pocket-overlay" class="hidden fixed inset-0 z-50 bg-black flex flex-col items-center justify-center p-6 text-center">
-    <p class="font-mono text-xs text-slate-500 tracking-widest mb-4">POCKET MODE ACTIVE // GPS RUNNING</p>
+    <p class="font-mono text-xs text-slate-500 tracking-widest mb-2">POCKET MODE ACTIVE // GPS RUNNING</p>
+    <p id="wakelock-status" class="font-mono text-[10px] text-emerald-500/80 mb-5">SCREEN WAKE LOCK: ACTIVE</p>
     <div id="unlock-bar-wrap" class="w-64 h-14 rounded-2xl border border-slate-800 bg-slate-950 relative overflow-hidden flex items-center justify-center">
       <div id="unlock-fill" class="hold-fill absolute left-0 top-0 bottom-0 bg-emerald-500/30 w-0"></div>
       <span class="relative z-10 font-mono text-xs font-bold text-slate-300">HOLD 2s TO UNLOCK</span>
@@ -399,8 +532,51 @@
     let db = null;
     let activeDbUrl = CANDIDATE_DB_URLS[0];
     let isConnected = false;
+    let serverTimeOffset = 0;
 
-    // Audio alert fallback for iOS Safari (which blocks navigator.vibrate)
+    function serverNow() {
+      return Date.now() + serverTimeOffset;
+    }
+
+    // Screen Wake Lock (keeps phone screen awake during Pocket Mode)
+    let wakeLockSentinel = null;
+    async function requestScreenWakeLock() {
+      const statusEl = document.getElementById("wakelock-status");
+      if (!("wakeLock" in navigator)) {
+        if (statusEl) statusEl.textContent = "KEEP AUTO-LOCK OFF IN SETTINGS";
+        return;
+      }
+      try {
+        if (wakeLockSentinel) {
+          try { await wakeLockSentinel.release(); } catch (e) {}
+        }
+        wakeLockSentinel = await navigator.wakeLock.request("screen");
+        if (statusEl) statusEl.textContent = "SCREEN WAKE LOCK: ACTIVE";
+        wakeLockSentinel.addEventListener("release", () => {
+          if (statusEl) statusEl.textContent = "WAKE LOCK PAUSED — TAP TO RESUME";
+        });
+      } catch (e) {
+        if (statusEl) statusEl.textContent = "WAKE LOCK BLOCKED (LOW POWER MODE?)";
+      }
+    }
+
+    async function releaseScreenWakeLock() {
+      if (wakeLockSentinel) {
+        try { await wakeLockSentinel.release(); } catch (e) {}
+        wakeLockSentinel = null;
+      }
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        const pocketOpen = !document.getElementById("pocket-overlay").classList.contains("hidden");
+        if (pocketOpen || (state.roomData && state.roomData.status === "active")) {
+          requestScreenWakeLock();
+        }
+      }
+    });
+
+    // Audio alert fallback for iOS Safari
     let audioCtx = null;
     function unlockAudio() {
       try {
@@ -415,11 +591,9 @@
     document.addEventListener("click", unlockAudio, { passive: true });
 
     function pulseStormWarningAlert() {
-      // Strong double vibration pulse every second on Android
       if (navigator.vibrate) {
         try { navigator.vibrate([300, 100, 300]); } catch (e) {}
       }
-      // Urgent double-beep fallback for iOS Safari
       try {
         if (audioCtx && audioCtx.state === "running") {
           const now = audioCtx.currentTime;
@@ -435,6 +609,28 @@
             osc.start(now + offset);
             osc.stop(now + offset + 0.14);
           });
+        }
+      } catch (e) {}
+    }
+
+    function playPingChime() {
+      if (navigator.vibrate) {
+        try { navigator.vibrate(140); } catch (e) {}
+      }
+      try {
+        if (audioCtx && audioCtx.state === "running") {
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(660, now);
+          osc.frequency.exponentialRampToValueAtTime(1040, now + 0.18);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.23);
         }
       } catch (e) {}
     }
@@ -464,13 +660,13 @@
       };
       try {
         firebase.initializeApp(firebaseConfig);
-        if (firebase.database.INTERNAL && firebase.database.INTERNAL.forceLongPolling) {
-          firebase.database.INTERNAL.forceLongPolling();
-        }
         db = firebase.database();
         db.ref(".info/connected").on("value", (snap) => {
           isConnected = !!snap.val();
           updateSyncBadge(isConnected);
+        });
+        db.ref(".info/serverTimeOffset").on("value", (snap) => {
+          serverTimeOffset = Number(snap.val()) || 0;
         });
       } catch (e) {
         console.error("Firebase init error:", e);
@@ -513,24 +709,51 @@
       gpsLocked: false,
       roomData: null,
       map: null,
+      stormCanvasRenderer: null,
+      isMapZooming: false,
+      lastRenderedRadius: -1,
       markers: {},
       markerRoles: {},
       tagMarkers: {},
+      dropMarkers: {},
       zoneCircle: null,
       nextZoneCircle: null,
       stormPolygon: null,
       escapeLine: null,
       hasFitZone: false,
       seenTagIds: {},
+      seenDropIds: {},
+      lastPingIdSeen: 0,
       proximitySeconds: 0,
       outsideZoneSeconds: 0,
       lastPingTriggeredAt: 0,
+      lastDropCheckAt: 0,
       botProximity: {},
-      gameLoopInterval: null
+      gameLoopInterval: null,
+      chatOpen: false,
+      chatRole: null,
+      unreadChatCount: 0,
+      lastSeenChatCount: 0
     };
 
     const nameInput = document.getElementById("input-name");
     nameInput.value = state.name;
+
+    // Show quick Rejoin banner if player previously left an active room
+    const savedLastRoom = localStorage.getItem("pingops_last_room");
+    if (savedLastRoom && savedLastRoom.length === 4) {
+      document.getElementById("rejoin-banner").classList.remove("hidden");
+      document.getElementById("rejoin-code-text").textContent = "Code: " + savedLastRoom;
+    }
+
+    document.getElementById("select-gamemode").addEventListener("change", (e) => {
+      const desc = document.getElementById("gamemode-desc");
+      if (e.target.value === "last_hider") {
+        desc.textContent = "When 1 Hider remains: 2-min Clutch Timer + 30s ping, then 30s countdown after ping ends!";
+      } else {
+        desc.textContent = "Caught hiders join Seekers. Hiders win at 100m storm.";
+      }
+    });
 
     // 3. GEOLOCATION TRACKER
     function startGPS() {
@@ -549,7 +772,7 @@
             db.ref(`rooms/${state.roomCode}/players/${state.playerId}`).update({
               lat: state.lat,
               lng: state.lng,
-              lastSeen: Date.now()
+              lastSeen: serverNow()
             });
           }
         },
@@ -574,11 +797,11 @@
       const el = document.getElementById("tag-toast");
       el.textContent = msg;
       el.classList.remove("hidden");
-      setTimeout(() => el.classList.add("hidden"), 7000);
+      setTimeout(() => el.classList.add("hidden"), 6500);
     }
 
     function switchView(viewId) {
-      ["view-home", "view-lobby", "view-game"].forEach((id) => {
+      ["view-home", "view-lobby", "view-game", "view-victory"].forEach((id) => {
         const el = document.getElementById(id);
         el.classList.add("hidden");
         el.classList.remove("flex");
@@ -588,11 +811,26 @@
       target.classList.add("flex");
     }
 
+    function formatMMSS(totalSec) {
+      const s = Math.max(0, Math.floor(totalSec));
+      const m = String(Math.floor(s / 60)).padStart(2, "0");
+      const r = String(s % 60).padStart(2, "0");
+      return `${m}:${r}`;
+    }
+
     function genCode() {
       const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ";
       let code = "";
       for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
       return code;
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
     }
 
     function getDistanceMeters(lat1, lon1, lat2, lon2) {
@@ -641,16 +879,17 @@
       return Math.max(25, startRad + (targetRad - startRad) * progress);
     }
 
-    // Build inverted storm ring (purple everywhere OUTSIDE the safe zone circle)
+    // LOCAL outer ring (±0.25 deg ~ 28km) prevents Leaflet zoom overflow / jumping bug!
     function buildStormPolygonLatLngs(centerLat, centerLng, radiusMeters) {
+      const pad = 0.25;
       const outerRing = [
-        [85, -180],
-        [85, 180],
-        [-85, 180],
-        [-85, -180]
+        [centerLat + pad, centerLng - pad],
+        [centerLat + pad, centerLng + pad],
+        [centerLat - pad, centerLng + pad],
+        [centerLat - pad, centerLng - pad]
       ];
       const innerHole = [];
-      const steps = 64;
+      const steps = 72;
       const dLat = radiusMeters / 111320;
       const cosLat = Math.max(0.01, Math.cos((centerLat * Math.PI) / 180));
       const dLng = radiusMeters / (111320 * cosLat);
@@ -664,7 +903,54 @@
       return [outerRing, innerHole];
     }
 
-    // 5. CREATE & JOIN LOBBY
+    function randomPointInCircle(centerLat, centerLng, maxRadiusMeters) {
+      const r = maxRadiusMeters * Math.sqrt(Math.random()) * 0.85;
+      const theta = Math.random() * Math.PI * 2;
+      const dLat = (r * Math.sin(theta)) / 111320;
+      const cosLat = Math.max(0.01, Math.cos((centerLat * Math.PI) / 180));
+      const dLng = (r * Math.cos(theta)) / (111320 * cosLat);
+      return { lat: centerLat + dLat, lng: centerLng + dLng };
+    }
+
+    // Power-up crisp SVG icons
+    function getDropIconHTML(type) {
+      if (type === "radar") {
+        // One-way Radar Scan icon (both teams)
+        return `<div class="drop-pin drop-radar" title="One-Way Radar Ping">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="2"/>
+            <path d="M16.24 7.76a6 6 0 0 1 0 8.49"/>
+            <path d="M7.76 16.24a6 6 0 0 1 0-8.49"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+            <path d="M4.93 19.07a10 10 0 0 1 0-14.14"/>
+          </svg>
+        </div>`;
+      }
+      if (type === "freeze") {
+        // Timer / Pause Ping icon (Hiders ONLY, 2:30 freeze)
+        return `<div class="drop-pin drop-freeze" title="Hider Ping Freeze (2:30)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="13" r="8"/>
+            <path d="M10 2h4"/>
+            <line x1="10" y1="10" x2="10" y2="16"/>
+            <line x1="14" y1="10" x2="14" y2="16"/>
+          </svg>
+        </div>`;
+      }
+      // Live Tracker icon (Seekers ONLY, 10s live tracking)
+      return `<div class="drop-pin drop-tracker" title="Seeker 10s Live Tracker">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="8"/>
+          <circle cx="12" cy="12" r="2.5" fill="white"/>
+          <line x1="12" y1="2" x2="12" y2="6"/>
+          <line x1="12" y1="18" x2="12" y2="22"/>
+          <line x1="2" y1="12" x2="6" y2="12"/>
+          <line x1="18" y1="12" x2="22" y2="12"/>
+        </svg>
+      </div>`;
+    }
+
+    // 5. CREATE & JOIN LOBBY (PRESERVES SEEKER ROLE ON REJOIN!)
     document.getElementById("btn-create").addEventListener("click", async () => {
       const callsign = nameInput.value.trim();
       if (!callsign) return showError("ENTER A CALLSIGN FIRST.");
@@ -680,11 +966,13 @@
         const code = genCode();
         state.roomCode = code;
         state.isHost = true;
+        localStorage.setItem("pingops_last_room", code);
 
         const roomPayload = {
           code: code,
           hostId: state.playerId,
           status: "lobby",
+          gamemode: "standard",
           pingInterval: 300,
           pingDuration: 20,
           headStart: 60,
@@ -702,6 +990,7 @@
           headStartEndsAt: 0,
           nextPingAt: 0,
           pingExpiresAt: 0,
+          pingId: 0,
           players: {
             [state.playerId]: {
               id: state.playerId,
@@ -711,7 +1000,9 @@
               lng: state.lng,
               pingLat: null,
               pingLng: null,
-              isBot: false
+              isBot: false,
+              tagsCount: 0,
+              powerupsCount: 0
             }
           }
         };
@@ -729,9 +1020,9 @@
       }
     });
 
-    document.getElementById("btn-join").addEventListener("click", async () => {
+    async function joinRoomByCode(rawCode) {
       const callsign = nameInput.value.trim();
-      const code = document.getElementById("input-code").value.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+      const code = String(rawCode || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
       if (!callsign) return showError("ENTER A CALLSIGN FIRST.");
       if (code.length !== 4) return showError("ENTER A 4-LETTER ROOM CODE.");
 
@@ -755,24 +1046,42 @@
 
         state.roomCode = code;
         state.isHost = existingRoom.hostId === state.playerId;
+        localStorage.setItem("pingops_last_room", code);
 
-        const playerData = {
-          id: state.playerId,
-          name: callsign,
-          role: "hider",
-          lat: state.lat,
-          lng: state.lng,
-          pingLat: null,
-          pingLng: null,
-          isBot: false
-        };
-
-        const putRes = await fetch(`${activeDbUrl}/rooms/${code}/players/${state.playerId}.json`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(playerData)
-        });
-        if (!putRes.ok) throw new Error("FAILED TO JOIN LOBBY.");
+        // FIX: Preserve existing player role & stats if they went off and came back!
+        const existingPlayer = existingRoom.players && existingRoom.players[state.playerId];
+        if (existingPlayer) {
+          await fetch(`${activeDbUrl}/rooms/${code}/players/${state.playerId}.json`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: callsign,
+              lat: state.lat,
+              lng: state.lng,
+              lastSeen: serverNow()
+            })
+          });
+        } else {
+          // Brand new player joining: if game is already active, join as hider unless lobby
+          const playerData = {
+            id: state.playerId,
+            name: callsign,
+            role: "hider",
+            lat: state.lat,
+            lng: state.lng,
+            pingLat: null,
+            pingLng: null,
+            isBot: false,
+            tagsCount: 0,
+            powerupsCount: 0
+          };
+          const putRes = await fetch(`${activeDbUrl}/rooms/${code}/players/${state.playerId}.json`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(playerData)
+          });
+          if (!putRes.ok) throw new Error("FAILED TO JOIN LOBBY.");
+        }
 
         if (db) {
           listenToRoom(code);
@@ -784,6 +1093,15 @@
         btn.disabled = false;
         btn.textContent = "JOIN GAME";
       }
+    }
+
+    document.getElementById("btn-join").addEventListener("click", () => {
+      joinRoomByCode(document.getElementById("input-code").value);
+    });
+
+    document.getElementById("btn-rejoin").addEventListener("click", () => {
+      const code = localStorage.getItem("pingops_last_room");
+      if (code) joinRoomByCode(code);
     });
 
     function enterLobbyUI(code) {
@@ -805,6 +1123,13 @@
         const data = snap.val();
         if (!data) return;
         state.roomData = data;
+        state.isHost = data.hostId === state.playerId;
+
+        const subtitle = document.getElementById("header-subtitle");
+        if (subtitle) {
+          subtitle.textContent = data.gamemode === "last_hider" ? "LAST HIDER STANDING" : "INFECTION PROTOCOL";
+        }
+
         renderRoster(data);
 
         if (data.status === "spinning") {
@@ -819,10 +1144,16 @@
           initMapIfNeeded(data);
           updateGameView(data);
           ensureGameLoopRunning();
+        } else if (data.status === "victory") {
+          stopGameLoop();
+          releaseScreenWakeLock();
+          document.getElementById("storm-red-overlay").classList.add("hidden");
+          renderVictoryScreen(data);
+          switchView("view-victory");
         } else if (data.status === "lobby") {
           stopGameLoop();
           clearMapMarkers();
-          switchView("view-lobby");
+          enterLobbyUI(code);
         }
       });
     }
@@ -836,7 +1167,7 @@
         const li = document.createElement("li");
         li.className = "flex items-center justify-between bg-[#090d16] border border-slate-800 px-3 py-2.5 rounded-xl text-xs font-mono";
         li.innerHTML = `
-          <span class="font-bold text-white">${p.name} ${p.id === data.hostId ? '<span class="text-amber-400">[HOST]</span>' : ''}</span>
+          <span class="font-bold text-white">${escapeHtml(p.name)} ${p.id === data.hostId ? '<span class="text-amber-400">[HOST]</span>' : ''}</span>
           <span class="text-emerald-400">${p.isBot ? 'BOT READY' : 'ONLINE'}</span>
         `;
         list.appendChild(li);
@@ -855,7 +1186,9 @@
         lng: state.lng + (Math.random() - 0.5) * 0.0008,
         pingLat: null,
         pingLng: null,
-        isBot: true
+        isBot: true,
+        tagsCount: 0,
+        powerupsCount: 0
       });
     });
 
@@ -864,6 +1197,7 @@
       const players = Object.values(state.roomData.players || {});
       if (players.length < 2) return showError("NEED AT LEAST 2 OPERATORS (OR ADD TEST BOT).");
 
+      const gamemode = document.getElementById("select-gamemode").value;
       const pingSec = parseInt(document.getElementById("select-ping").value, 10);
       const pingDuration = parseInt(document.getElementById("select-ping-duration").value, 10);
       const headSec = parseInt(document.getElementById("select-headstart").value, 10);
@@ -873,7 +1207,13 @@
       const startZoneRadius = parseInt(document.getElementById("select-zone-radius").value, 10);
       const zoneShrinkPct = parseInt(document.getElementById("select-zone-shrink").value, 10);
 
-      db.ref(`rooms/${state.roomCode}`).update({ status: "spinning", tagEvents: null });
+      db.ref(`rooms/${state.roomCode}`).update({
+        status: "spinning",
+        tagEvents: null,
+        supplyDrops: null,
+        chat: null,
+        victory: null
+      });
 
       let ticks = 0;
       const spinTimer = setInterval(() => {
@@ -883,15 +1223,24 @@
         if (ticks > 14) {
           clearInterval(spinTimer);
           const chosen = players[Math.floor(Math.random() * players.length)];
-          const now = Date.now();
+          const now = serverNow();
           const headEndsAt = now + headSec * 1000;
           const updates = {};
           players.forEach((p) => {
-            updates[`players/${p.id}/role`] = p.id === chosen.id ? "seeker" : "hider";
+            const isInitialSeeker = p.id === chosen.id;
+            updates[`players/${p.id}/role`] = isInitialSeeker ? "seeker" : "hider";
+            updates[`players/${p.id}/wasInitialSeeker`] = isInitialSeeker;
             updates[`players/${p.id}/pingLat`] = null;
             updates[`players/${p.id}/pingLng`] = null;
+            updates[`players/${p.id}/tagsCount`] = 0;
+            updates[`players/${p.id}/powerupsCount`] = 0;
+            updates[`players/${p.id}/taggedAt`] = null;
+            updates[`players/${p.id}/survivedMs`] = 0;
           });
+
           updates["status"] = "active";
+          updates["gamemode"] = gamemode;
+          updates["roundStartedAt"] = now;
           updates["pingInterval"] = pingSec;
           updates["pingDuration"] = pingDuration;
           updates["zoneGrace"] = zoneGrace;
@@ -908,33 +1257,53 @@
           updates["headStartEndsAt"] = headEndsAt;
           updates["nextPingAt"] = headEndsAt;
           updates["pingExpiresAt"] = 0;
+          updates["pingId"] = 0;
+          updates["seekerOnlyPingExpiresAt"] = 0;
+          updates["hiderOnlyPingExpiresAt"] = 0;
+          updates["pingFreezeEndsAt"] = 0;
+          updates["liveTrackExpiresAt"] = 0;
+          updates["clutchActive"] = false;
+          updates["clutchEndsAt"] = 0;
+          updates["nextRegularDropAt"] = headEndsAt + 45000; // First supply drop 45s after head start
+          updates["nextFreezeDropAt"] = headEndsAt + 150000; // Hider Freeze drop every 2:30
           db.ref(`rooms/${state.roomCode}`).update(updates);
         }
       }, 140);
     });
 
-    // 8. MAP, PROGRESSIVE PURPLE STORM, PROXIMITY AUTO-TAG & TAG SITE MARKERS
+    // 8. MAP, ZOOM-STABLE PURPLE STORM, SUPPLY DROPS & MARKERS
     function initMapIfNeeded(data) {
       if (state.map) {
         setTimeout(() => {
           state.map.invalidateSize();
-          if (state.roomData) updateZoneCircle(state.roomData, getCurrentZoneRadius(state.roomData, Date.now()));
+          if (state.roomData) updateZoneCircle(state.roomData, getCurrentZoneRadius(state.roomData, serverNow()), true);
         }, 180);
         return;
       }
       const centerLat = (data && data.zoneCenterLat) ? data.zoneCenterLat : state.lat;
       const centerLng = (data && data.zoneCenterLng) ? data.zoneCenterLng : state.lng;
-      state.map = L.map("map", { zoomControl: false, preferCanvas: false }).setView([centerLat, centerLng], 15);
+
+      state.stormCanvasRenderer = L.canvas({ padding: 0.6 });
+      state.map = L.map("map", { zoomControl: false }).setView([centerLat, centerLng], 15);
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
         className: "tactical-tiles"
       }).addTo(state.map);
 
+      // Pause storm redraws mid-pinch so zoom never stutters or shifts!
+      state.map.on("zoomstart", () => { state.isMapZooming = true; });
+      state.map.on("zoomend", () => {
+        state.isMapZooming = false;
+        if (state.roomData && state.roomData.status === "active") {
+          updateZoneCircle(state.roomData, getCurrentZoneRadius(state.roomData, serverNow()), true);
+        }
+      });
+
       setTimeout(() => {
         if (state.map) {
           state.map.invalidateSize();
           if (state.roomData) {
-            updateZoneCircle(state.roomData, getCurrentZoneRadius(state.roomData, Date.now()));
+            updateZoneCircle(state.roomData, getCurrentZoneRadius(state.roomData, serverNow()), true);
             fitMapToZone();
           }
         }
@@ -954,38 +1323,37 @@
       if (!state.map) return;
       Object.values(state.markers).forEach((m) => state.map.removeLayer(m));
       Object.values(state.tagMarkers).forEach((arr) => arr.forEach((layer) => state.map.removeLayer(layer)));
-      if (state.zoneCircle) {
-        state.map.removeLayer(state.zoneCircle);
-        state.zoneCircle = null;
-      }
-      if (state.nextZoneCircle) {
-        state.map.removeLayer(state.nextZoneCircle);
-        state.nextZoneCircle = null;
-      }
-      if (state.stormPolygon) {
-        state.map.removeLayer(state.stormPolygon);
-        state.stormPolygon = null;
-      }
-      if (state.escapeLine) {
-        state.map.removeLayer(state.escapeLine);
-        state.escapeLine = null;
-      }
+      Object.values(state.dropMarkers).forEach((m) => state.map.removeLayer(m));
+      if (state.zoneCircle) { state.map.removeLayer(state.zoneCircle); state.zoneCircle = null; }
+      if (state.nextZoneCircle) { state.map.removeLayer(state.nextZoneCircle); state.nextZoneCircle = null; }
+      if (state.stormPolygon) { state.map.removeLayer(state.stormPolygon); state.stormPolygon = null; }
+      if (state.escapeLine) { state.map.removeLayer(state.escapeLine); state.escapeLine = null; }
+
       state.markers = {};
       state.markerRoles = {};
       state.tagMarkers = {};
+      state.dropMarkers = {};
       state.seenTagIds = {};
+      state.seenDropIds = {};
       state.hasFitZone = false;
+      state.lastRenderedRadius = -1;
       state.proximitySeconds = 0;
       state.outsideZoneSeconds = 0;
       state.botProximity = {};
+      state.unreadChatCount = 0;
+      state.lastSeenChatCount = 0;
+
       document.getElementById("proximity-alert").classList.add("hidden");
       document.getElementById("zone-alert").classList.add("hidden");
       document.getElementById("storm-red-overlay").classList.add("hidden");
       document.getElementById("ping-active-banner").classList.add("hidden");
+      document.getElementById("freeze-banner").classList.add("hidden");
+      document.getElementById("livetrack-banner").classList.add("hidden");
+      document.getElementById("clutch-banner").classList.add("hidden");
     }
 
-    function updateZoneCircle(data, currentRadius) {
-      if (!state.map || !data) return;
+    function updateZoneCircle(data, currentRadius, forceRedraw) {
+      if (!state.map || !data || state.isMapZooming) return;
       const centerLat = Number(data.zoneCenterLat);
       const centerLng = Number(data.zoneCenterLng);
       const radius = Math.max(10, Number(currentRadius) || Number(data.zoneRadius) || 400);
@@ -997,11 +1365,18 @@
       document.getElementById("zone-hud").textContent =
         displayTarget < displayRad ? `STORM: ${displayRad}m -> ${displayTarget}m` : `STORM: ${displayRad}m`;
 
+      // Skip redundant geometry updates if radius barely moved
+      if (!forceRedraw && state.stormPolygon && Math.abs(radius - state.lastRenderedRadius) < 0.6) {
+        return;
+      }
+      state.lastRenderedRadius = radius;
+
       const stormLatLngs = buildStormPolygonLatLngs(centerLat, centerLng, radius);
 
-      // 1. Shaded purple storm OUTSIDE the safe circle
+      // 1. Canvas-rendered purple storm outside the safe circle (zero zoom jitter!)
       if (!state.stormPolygon) {
         state.stormPolygon = L.polygon(stormLatLngs, {
+          renderer: state.stormCanvasRenderer,
           color: "transparent",
           weight: 0,
           fillColor: "#9333ea",
@@ -1012,9 +1387,10 @@
         state.stormPolygon.setLatLngs(stormLatLngs);
       }
 
-      // 2. Bright glowing purple storm wall ring
+      // 2. Glowing purple storm wall ring
       if (!state.zoneCircle) {
         state.zoneCircle = L.circle([centerLat, centerLng], {
+          renderer: state.stormCanvasRenderer,
           radius: radius,
           color: "#c084fc",
           fill: false,
@@ -1027,10 +1403,11 @@
         state.zoneCircle.setRadius(radius);
       }
 
-      // 3. Dashed white target ring showing where the storm is shrinking to
+      // 3. Dashed white target ring showing where storm is shrinking to
       if (displayTarget < displayRad) {
         if (!state.nextZoneCircle) {
           state.nextZoneCircle = L.circle([centerLat, centerLng], {
+            renderer: state.stormCanvasRenderer,
             radius: targetRad,
             color: "#f8fafc",
             fill: false,
@@ -1054,37 +1431,109 @@
       }
     }
 
+    function refreshSupplyDrops(data) {
+      if (!state.map || !data) return;
+      const drops = data.supplyDrops || {};
+      const activeDropIds = new Set();
+
+      Object.entries(drops).forEach(([dropId, drop]) => {
+        if (!drop || !drop.lat || !drop.lng) return;
+        activeDropIds.add(dropId);
+
+        if (!state.seenDropIds[dropId]) {
+          state.seenDropIds[dropId] = true;
+          const label = drop.type === "freeze"
+            ? "HIDER PING FREEZE DROP spawned!"
+            : drop.type === "tracker"
+              ? "SEEKER LIVE TRACKER DROP spawned!"
+              : "ONE-WAY RADAR DROP spawned!";
+          showTagToast(`SUPPLY DROP: ${label}`);
+        }
+
+        if (!state.dropMarkers[dropId]) {
+          const icon = L.divIcon({
+            className: "",
+            html: getDropIconHTML(drop.type),
+            iconSize: [32, 32],
+            iconAnchor: [16, 16]
+          });
+          const tip = drop.type === "freeze"
+            ? "PING FREEZE (Hiders Only)"
+            : drop.type === "tracker"
+              ? "10s LIVE TRACKER (Seekers Only)"
+              : "1-WAY RADAR SCAN";
+          state.dropMarkers[dropId] = L.marker([drop.lat, drop.lng], { icon })
+            .addTo(state.map)
+            .bindTooltip(tip, { direction: "top" });
+        }
+      });
+
+      Object.keys(state.dropMarkers).forEach((id) => {
+        if (!activeDropIds.has(id)) {
+          state.map.removeLayer(state.dropMarkers[id]);
+          delete state.dropMarkers[id];
+        }
+      });
+    }
+
     function refreshPlayerMarkers(data) {
       if (!state.map || !data) return;
       const players = Object.values(data.players || {});
       const me = data.players ? data.players[state.playerId] : null;
       if (!me) return;
 
+      const now = serverNow();
       const amSeeker = me.role === "seeker";
-      const pingActive = Date.now() < (data.pingExpiresAt || 0);
+      const normalPingActive = now < (data.pingExpiresAt || 0);
+      const seekerOneWayActive = now < (data.seekerOnlyPingExpiresAt || 0);
+      const hiderOneWayActive = now < (data.hiderOnlyPingExpiresAt || 0);
+      const liveTrackActive = now < (data.liveTrackExpiresAt || 0);
       const activeIds = new Set();
 
       players.forEach((p) => {
         const isSeeker = p.role === "seeker";
         const isMe = p.id === state.playerId;
 
-        // Visibility rules:
-        // - Always show yourself live
-        // - Seekers see fellow Seekers live
-        // - Hiders CANNOT see Seekers until a radar ping fires (and vice-versa)
-        // - During a ping, opposing/other players appear at their frozen pingLat/pingLng
         let shouldShow = false;
         let lat = null;
         let lng = null;
+        let label = p.name;
 
         if (isMe || (amSeeker && isSeeker)) {
+          // Always see yourself live, and Seekers see fellow Seekers live
           shouldShow = !!(p.lat && p.lng);
           lat = p.lat;
           lng = p.lng;
-        } else if (pingActive && p.pingLat && p.pingLng) {
-          shouldShow = true;
-          lat = p.pingLat;
-          lng = p.pingLng;
+        } else if (amSeeker && !isSeeker) {
+          // Seeker viewing a Hider
+          if (liveTrackActive && p.lat && p.lng) {
+            // LIVE TRACKER POWER-UP: Real-time moving position!
+            shouldShow = true;
+            lat = p.lat;
+            lng = p.lng;
+            label = `${p.name} (LIVE)`;
+          } else if ((normalPingActive || seekerOneWayActive) && p.pingLat && p.pingLng) {
+            shouldShow = true;
+            lat = p.pingLat;
+            lng = p.pingLng;
+            label = `${p.name} (PING)`;
+          }
+        } else if (!amSeeker && isSeeker) {
+          // Hider viewing a Seeker: ONLY visible on normal ping or Hider 1-way scan!
+          if ((normalPingActive || hiderOneWayActive) && p.pingLat && p.pingLng) {
+            shouldShow = true;
+            lat = p.pingLat;
+            lng = p.pingLng;
+            label = `${p.name} (PING)`;
+          }
+        } else if (!amSeeker && !isSeeker) {
+          // Hider viewing another Hider: show on normal ping
+          if (normalPingActive && p.pingLat && p.pingLng) {
+            shouldShow = true;
+            lat = p.pingLat;
+            lng = p.pingLng;
+            label = `${p.name} (PING)`;
+          }
         }
 
         if (shouldShow) {
@@ -1093,19 +1542,18 @@
             className: isSeeker ? "marker-seeker" : "marker-hider",
             iconSize: [16, 16]
           });
-          const isPingPin = !isMe && !(amSeeker && isSeeker);
-          const label = isPingPin ? `${p.name} (PING)` : p.name;
 
           if (!state.markers[p.id]) {
             state.markers[p.id] = L.marker([lat, lng], { icon })
               .addTo(state.map)
               .bindTooltip(label, { permanent: true, direction: "top" });
-            state.markerRoles[p.id] = p.role;
+            state.markerRoles[p.id] = p.role + "|" + label;
           } else {
             state.markers[p.id].setLatLng([lat, lng]);
-            if (state.markerRoles[p.id] !== p.role) {
+            if (state.markerRoles[p.id] !== p.role + "|" + label) {
               state.markers[p.id].setIcon(icon);
-              state.markerRoles[p.id] = p.role;
+              state.markers[p.id].setTooltipContent(label);
+              state.markerRoles[p.id] = p.role + "|" + label;
             }
           }
         }
@@ -1120,10 +1568,133 @@
       });
     }
 
+    // 9. TEAM-ONLY CHAT (WITH 1-TAP QUICK CALLOUTS)
+    function updateTeamChat(data, myRole) {
+      const channelKey = myRole === "seeker" ? "seekers" : "hiders";
+      const titleEl = document.getElementById("chat-channel-title");
+      const btnLabel = document.getElementById("chat-btn-label");
+
+      if (myRole === "seeker") {
+        titleEl.textContent = "SEEKER CHANNEL (PRIVATE)";
+        titleEl.className = "text-[11px] font-mono font-bold text-rose-400";
+        btnLabel.textContent = "SEEKER CHAT";
+      } else {
+        titleEl.textContent = "HIDER CHANNEL (PRIVATE)";
+        titleEl.className = "text-[11px] font-mono font-bold text-emerald-400";
+        btnLabel.textContent = "HIDER CHAT";
+      }
+
+      if (state.chatRole !== myRole) {
+        state.chatRole = myRole;
+        state.lastSeenChatCount = 0;
+        state.unreadChatCount = 0;
+        renderQuickCallouts(myRole);
+      }
+
+      const rawMsgs = (data.chat && data.chat[channelKey]) ? Object.values(data.chat[channelKey]) : [];
+      rawMsgs.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+
+      const badge = document.getElementById("chat-unread-badge");
+      if (state.chatOpen) {
+        state.lastSeenChatCount = rawMsgs.length;
+        state.unreadChatCount = 0;
+        badge.classList.add("hidden");
+      } else if (rawMsgs.length > state.lastSeenChatCount) {
+        state.unreadChatCount = rawMsgs.length - state.lastSeenChatCount;
+        badge.textContent = state.unreadChatCount;
+        badge.classList.remove("hidden");
+      }
+
+      const box = document.getElementById("chat-messages");
+      box.innerHTML = "";
+      if (rawMsgs.length === 0) {
+        box.innerHTML = `<div class="text-slate-600 font-mono text-[11px] text-center my-auto">No messages yet. Tap a quick callout below.</div>`;
+        return;
+      }
+      rawMsgs.slice(-40).forEach((m) => {
+        const isMe = m.senderId === state.playerId;
+        const div = document.createElement("div");
+        div.className = isMe ? "text-right" : "text-left";
+        const timeStr = new Date(m.ts || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        div.innerHTML = `
+          <span class="text-[10px] font-mono text-slate-500">${escapeHtml(m.senderName)} ${timeStr}</span>
+          <div class="inline-block px-2.5 py-1.5 rounded-xl mt-0.5 ${isMe ? 'bg-cyan-500/20 text-cyan-100 border border-cyan-500/40' : 'bg-slate-800 text-slate-100'}">${escapeHtml(m.text)}</div>
+        `;
+        box.appendChild(div);
+      });
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function renderQuickCallouts(myRole) {
+      const wrap = document.getElementById("quick-callouts");
+      const phrases = myRole === "seeker"
+        ? ["Spotted one!", "Cut them off!", "Checking North", "Need backup"]
+        : ["Seeker near me!", "Heading North", "Split up!", "Clear here"];
+      wrap.innerHTML = "";
+      phrases.forEach((txt) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-[10px] font-mono text-slate-200 active:scale-95";
+        b.textContent = txt;
+        b.addEventListener("click", () => sendTeamChatMessage(txt));
+        wrap.appendChild(b);
+      });
+    }
+
+    function sendTeamChatMessage(text) {
+      const clean = String(text || "").trim();
+      if (!clean || !state.roomCode || !state.roomData || !db) return;
+      const me = state.roomData.players ? state.roomData.players[state.playerId] : null;
+      if (!me) return;
+      const channelKey = me.role === "seeker" ? "seekers" : "hiders";
+      db.ref(`rooms/${state.roomCode}/chat/${channelKey}`).push({
+        senderId: state.playerId,
+        senderName: me.name || state.name,
+        text: clean,
+        ts: serverNow()
+      });
+    }
+
+    document.getElementById("btn-toggle-chat").addEventListener("click", () => {
+      state.chatOpen = !state.chatOpen;
+      const panel = document.getElementById("chat-panel");
+      if (state.chatOpen) {
+        panel.classList.remove("hidden");
+        panel.classList.add("flex");
+        document.getElementById("chat-unread-badge").classList.add("hidden");
+        if (state.roomData && state.roomData.players && state.roomData.players[state.playerId]) {
+          updateTeamChat(state.roomData, state.roomData.players[state.playerId].role);
+        }
+      } else {
+        panel.classList.add("hidden");
+        panel.classList.remove("flex");
+      }
+    });
+
+    document.getElementById("btn-send-chat").addEventListener("click", () => {
+      const input = document.getElementById("chat-input");
+      sendTeamChatMessage(input.value);
+      input.value = "";
+    });
+
+    document.getElementById("chat-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        sendTeamChatMessage(e.target.value);
+        e.target.value = "";
+      }
+    });
+
+    // 10. MAIN GAME VIEW & LOOP
     function updateGameView(data) {
       const players = Object.values(data.players || {});
       const me = data.players ? data.players[state.playerId] : null;
       if (!me) return;
+
+      if (data.pingId && data.pingId !== state.lastPingIdSeen) {
+        state.lastPingIdSeen = data.pingId;
+        playPingChime();
+      }
 
       const tagRange = data.tagRange || 15;
       const tagTime = data.tagTime || 5;
@@ -1137,13 +1708,13 @@
         banner.className = "rounded-2xl p-3.5 border flex items-center justify-between bg-rose-950/50 border-rose-500/50";
         roleLabel.className = "font-mono font-black text-base tracking-wider text-rose-400";
         roleLabel.textContent = "SEEKER // HUNT";
-        roleSub.textContent = `Hiders only appear on pings. Get within ${tagRange}m for ${tagTime}s.`;
+        roleSub.textContent = `Hiders appear on pings. Get within ${tagRange}m for ${tagTime}s.`;
         document.getElementById("proximity-alert").classList.add("hidden");
       } else {
         banner.className = "rounded-2xl p-3.5 border flex items-center justify-between bg-emerald-950/40 border-emerald-500/40";
         roleLabel.className = "font-mono font-black text-base tracking-wider text-emerald-400";
         roleLabel.textContent = "HIDER // EVADE";
-        roleSub.textContent = `Seekers only appear on pings. Stay inside the storm.`;
+        roleSub.textContent = `Seekers only appear on pings. Survive to 100m!`;
       }
 
       if (state.isHost) {
@@ -1152,8 +1723,10 @@
         document.getElementById("btn-end-game").classList.add("hidden");
       }
 
-      updateZoneCircle(data, getCurrentZoneRadius(data, Date.now()));
+      updateZoneCircle(data, getCurrentZoneRadius(data, serverNow()), false);
+      refreshSupplyDrops(data);
       refreshPlayerMarkers(data);
+      updateTeamChat(data, me.role);
 
       const rosterEl = document.getElementById("game-roster");
       rosterEl.innerHTML = "";
@@ -1161,7 +1734,7 @@
         const isSeeker = p.role === "seeker";
         const row = document.createElement("li");
         row.className = "flex justify-between py-1 border-b border-slate-800/60";
-        row.innerHTML = `<span class="text-white">${p.name}</span><span class="${isSeeker ? 'text-rose-400 font-bold' : 'text-emerald-400'}">${isSeeker ? 'SEEKER' : 'HIDER'}</span>`;
+        row.innerHTML = `<span class="text-white">${escapeHtml(p.name)}</span><span class="${isSeeker ? 'text-rose-400 font-bold' : 'text-emerald-400'}">${isSeeker ? 'SEEKER' : 'HIDER'}</span>`;
         rosterEl.appendChild(row);
       });
 
@@ -1169,8 +1742,8 @@
       Object.entries(tagEvents).forEach(([eventId, ev]) => {
         if (!state.seenTagIds[eventId]) {
           state.seenTagIds[eventId] = true;
-          const reason = ev.seekerName === "STORM" ? "eliminated by the storm" : "caught";
-          showTagToast(`TAG ALERT: ${ev.victimName} was ${reason}! Spot marked on radar.`);
+          const reason = ev.seekerName === "STORM" ? "eliminated by the storm" : `caught by ${ev.seekerName}`;
+          showTagToast(`TAG ALERT: ${ev.victimName} was ${reason}!`);
         }
         if (state.map && !state.tagMarkers[eventId] && ev.lat && ev.lng) {
           const timeStr = new Date(ev.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -1183,6 +1756,7 @@
             .addTo(state.map)
             .bindTooltip(`TAGGED: ${ev.victimName} (${timeStr})`, { permanent: true, direction: "bottom" });
           const circle = L.circle([ev.lat, ev.lng], {
+            renderer: state.stormCanvasRenderer,
             radius: tagRange,
             color: "#f59e0b",
             fillColor: "#f59e0b",
@@ -1207,48 +1781,181 @@
       }
     }
 
+    // Elect a single active coordinator (Host, or failover to lowest ID if host is delayed > 3s)
+    function shouldITriggerTimedAction(dueAt) {
+      if (!state.roomData) return false;
+      const now = serverNow();
+      if (state.isHost && now >= dueAt) return true;
+      // Failover if host phone locked/stalled for > 3 seconds past due time
+      if (now >= dueAt + 3000) {
+        const humans = Object.values(state.roomData.players || {})
+          .filter((p) => !p.isBot)
+          .map((p) => p.id)
+          .sort();
+        return humans[0] === state.playerId || now >= dueAt + 6000;
+      }
+      return false;
+    }
+
     function gameTick() {
       const data = state.roomData;
       if (!data || data.status !== "active") return;
 
-      const now = Date.now();
-      const headStartEnds = data.headStartEndsAt || 0;
+      const now = serverNow();
+      const headStartEnds = Number(data.headStartEndsAt || 0);
       const inHeadStart = now < headStartEnds;
+      const players = Object.values(data.players || {});
+      const me = data.players ? data.players[state.playerId] : null;
+      const hiders = players.filter((p) => p.role === "hider");
+      const seekers = players.filter((p) => p.role === "seeker");
 
-      // 1. Update Countdown Timer
-      const targetTime = inHeadStart ? headStartEnds : (data.nextPingAt || now);
-      const diff = Math.max(0, Math.floor((targetTime - now) / 1000));
-      const mins = String(Math.floor(diff / 60)).padStart(2, "0");
-      const secs = String(diff % 60).padStart(2, "0");
-      document.getElementById("timer-caption").textContent = inHeadStart ? "HEAD START" : "NEXT PING";
-      document.getElementById("ping-timer").textContent = `${mins}:${secs}`;
-
-      // 2. Smoothly animate the purple storm radius every second
+      // 1. Progressive Storm Radius
       const currentRadius = getCurrentZoneRadius(data, now);
-      updateZoneCircle(data, currentRadius);
+      updateZoneCircle(data, currentRadius, false);
 
-      // 3. Update Radar Ping Active Banner & Refresh Marker Visibility
-      const pingRemaining = Math.max(0, Math.ceil(((data.pingExpiresAt || 0) - now) / 1000));
+      // 2. Check Win Conditions & Last Hider Standing Clutch Activation
+      const winThresholdRadius = Number(data.zoneStartRadius || 400) > 100 ? 100 : 30;
+      if (hiders.length === 0 && players.length >= 2) {
+        if (shouldITriggerTimedAction(now - 500)) {
+          endRoundWithVictory("seekers", "All Hiders have been caught!");
+        }
+        return;
+      }
+      if (!inHeadStart && currentRadius <= winThresholdRadius && hiders.length > 0) {
+        if (shouldITriggerTimedAction(now - 500)) {
+          endRoundWithVictory("hiders", `Storm reached ${winThresholdRadius}m — Hiders survived!`);
+        }
+        return;
+      }
+
+      // Last Hider Standing mode: activate Clutch Mode when 1 Hider left
+      if (data.gamemode === "last_hider" && !inHeadStart && hiders.length === 1) {
+        if (!data.clutchActive) {
+          if (shouldITriggerTimedAction(now - 500)) {
+            db.ref(`rooms/${state.roomCode}`).update({
+              clutchActive: true,
+              clutchEndsAt: now + 120000, // 2-minute clutch survival timer
+              nextPingAt: now // Trigger immediate 30s ping!
+            });
+          }
+        } else {
+          const clutchLeft = Math.max(0, Math.ceil((Number(data.clutchEndsAt || 0) - now) / 1000));
+          const clutchBanner = document.getElementById("clutch-banner");
+          clutchBanner.classList.remove("hidden");
+          document.getElementById("clutch-timer").textContent = formatMMSS(clutchLeft);
+          if (clutchLeft === 0) {
+            if (shouldITriggerTimedAction(Number(data.clutchEndsAt || now))) {
+              endRoundWithVictory("hiders", `${hiders[0].name} clutched Last Hider Standing!`);
+            }
+            return;
+          }
+        }
+      } else {
+        document.getElementById("clutch-banner").classList.add("hidden");
+      }
+
+      // 3. Ping Freeze Banner & Countdown Timer Display
+      const freezeLeft = Math.max(0, Math.ceil((Number(data.pingFreezeEndsAt || 0) - now) / 1000));
+      const freezeBanner = document.getElementById("freeze-banner");
+      if (freezeLeft > 0) {
+        freezeBanner.classList.remove("hidden");
+        document.getElementById("freeze-secs").textContent = formatMMSS(freezeLeft);
+      } else {
+        freezeBanner.classList.add("hidden");
+      }
+
+      // Active Ping / One-Way Scan / Live Tracker Banners
+      const normalPingLeft = Math.max(0, Math.ceil((Number(data.pingExpiresAt || 0) - now) / 1000));
+      const seekerScanLeft = Math.max(0, Math.ceil((Number(data.seekerOnlyPingExpiresAt || 0) - now) / 1000));
+      const hiderScanLeft = Math.max(0, Math.ceil((Number(data.hiderOnlyPingExpiresAt || 0) - now) / 1000));
+      const liveTrackLeft = Math.max(0, Math.ceil((Number(data.liveTrackExpiresAt || 0) - now) / 1000));
+
       const pingBanner = document.getElementById("ping-active-banner");
-      if (pingRemaining > 0) {
+      const amSeeker = me && me.role === "seeker";
+
+      if (normalPingLeft > 0) {
         pingBanner.classList.remove("hidden");
-        document.getElementById("ping-active-secs").textContent = `${pingRemaining}s`;
+        document.getElementById("ping-active-label").textContent = "RADAR PING ACTIVE — POSITIONS REVEALED";
+        document.getElementById("ping-active-secs").textContent = `${normalPingLeft}s`;
+      } else if (amSeeker && seekerScanLeft > 0) {
+        pingBanner.classList.remove("hidden");
+        document.getElementById("ping-active-label").textContent = "1-WAY SCAN — HIDERS REVEALED TO SEEKERS";
+        document.getElementById("ping-active-secs").textContent = `${seekerScanLeft}s`;
+      } else if (!amSeeker && hiderScanLeft > 0) {
+        pingBanner.classList.remove("hidden");
+        document.getElementById("ping-active-label").textContent = "1-WAY SCAN — SEEKERS REVEALED TO HIDERS";
+        document.getElementById("ping-active-secs").textContent = `${hiderScanLeft}s`;
       } else {
         pingBanner.classList.add("hidden");
       }
-      refreshPlayerMarkers(data);
 
-      // Host fires radar ping + begins next progressive storm shrink phase when countdown hits 0
-      if (!inHeadStart && diff === 0 && state.isHost && (now - state.lastPingTriggeredAt > 3000)) {
-        state.lastPingTriggeredAt = now;
-        triggerRadarPingAndShrink(currentRadius);
+      const liveBanner = document.getElementById("livetrack-banner");
+      if (liveTrackLeft > 0) {
+        liveBanner.classList.remove("hidden");
+        document.getElementById("livetrack-label").textContent = amSeeker
+          ? "LIVE TRACKER — WATCHING HIDERS MOVE LIVE!"
+          : "WARNING: SEEKER HAS 10s LIVE TRACKER ON YOU!";
+        document.getElementById("livetrack-secs").textContent = `${liveTrackLeft}s`;
+      } else {
+        liveBanner.classList.add("hidden");
       }
 
-      const players = Object.values(data.players || {});
-      const me = data.players ? data.players[state.playerId] : null;
-      const zoneGrace = data.zoneGrace || 15;
+      // Main Top-Right Timer Display
+      const nextPingAt = Number(data.nextPingAt || now);
+      if (inHeadStart) {
+        document.getElementById("timer-caption").textContent = "HEAD START";
+        document.getElementById("ping-timer").textContent = formatMMSS(Math.ceil((headStartEnds - now) / 1000));
+      } else if (freezeLeft > 0) {
+        document.getElementById("timer-caption").textContent = "PINGS PAUSED";
+        document.getElementById("ping-timer").textContent = formatMMSS(freezeLeft);
+      } else if (data.gamemode === "last_hider" && normalPingLeft > 0) {
+        // In Last Hider Standing: next 30s countdown doesn't start until 30s ping is done
+        document.getElementById("timer-caption").textContent = "PING ACTIVE";
+        document.getElementById("ping-timer").textContent = formatMMSS(normalPingLeft);
+      } else {
+        const secToNextPing = Math.max(0, Math.ceil((nextPingAt - now) / 1000));
+        document.getElementById("timer-caption").textContent = "NEXT PING";
+        document.getElementById("ping-timer").textContent = formatMMSS(secToNextPing);
+      }
 
-      // 4. Purple Storm Boundary Check (Red screen + vibration + escape direction + map guide line)
+      refreshPlayerMarkers(data);
+
+      // 4. Fire Radar Ping + Progressive Storm Shrink (Never stuck on 00:00!)
+      if (!inHeadStart && freezeLeft === 0 && now >= nextPingAt && (now - state.lastPingTriggeredAt > 3000)) {
+        if (shouldITriggerTimedAction(nextPingAt)) {
+          state.lastPingTriggeredAt = now;
+          triggerRadarPingAndShrink(currentRadius);
+        }
+      }
+
+      // 5. Spawn Random Supply Drops inside the Storm Circle
+      if (!inHeadStart && (now - state.lastDropCheckAt > 4000)) {
+        const nextReg = Number(data.nextRegularDropAt || 0);
+        const nextFrz = Number(data.nextFreezeDropAt || 0);
+        if (nextReg > 0 && now >= nextReg && shouldITriggerTimedAction(nextReg)) {
+          state.lastDropCheckAt = now;
+          spawnSupplyDrop(Math.random() < 0.55 ? "radar" : "tracker", currentRadius, "nextRegularDropAt", 120000);
+        } else if (nextFrz > 0 && now >= nextFrz && shouldITriggerTimedAction(nextFrz)) {
+          state.lastDropCheckAt = now;
+          spawnSupplyDrop("freeze", currentRadius, "nextFreezeDropAt", 150000); // Every 2:30 mins!
+        }
+      }
+
+      // 6. Check Supply Drop Pickups for Local Player (within 20m)
+      if (me && data.supplyDrops) {
+        Object.entries(data.supplyDrops).forEach(([dropId, drop]) => {
+          if (!drop || !drop.lat || !drop.lng) return;
+          const dist = getDistanceMeters(state.lat, state.lng, drop.lat, drop.lng);
+          if (dist <= 20) {
+            if (drop.type === "freeze" && me.role !== "hider") return; // Hiders ONLY
+            if (drop.type === "tracker" && me.role !== "seeker") return; // Seekers ONLY
+            collectSupplyDrop(dropId, drop, me);
+          }
+        });
+      }
+
+      // 7. Purple Storm Boundary Check
+      const zoneGrace = Number(data.zoneGrace || 15);
       if (me && data.zoneCenterLat && data.zoneCenterLng) {
         const distFromCenter = getDistanceMeters(state.lat, state.lng, data.zoneCenterLat, data.zoneCenterLng);
         const zoneAlert = document.getElementById("zone-alert");
@@ -1272,7 +1979,6 @@
           document.getElementById("zone-alert-countdown").textContent = `${remaining}s`;
           document.getElementById("zone-alert-bar").style.width = `${pct}%`;
 
-          // Draw a dashed escape guide line on the map toward the safe zone center
           if (state.map) {
             const lineCoords = [[state.lat, state.lng], [data.zoneCenterLat, data.zoneCenterLng]];
             if (!state.escapeLine) {
@@ -1292,7 +1998,7 @@
             zoneAlert.classList.add("hidden");
             redOverlay.classList.add("hidden");
             if (me.role === "hider") {
-              executeAutoTag(me, { name: "STORM" }, state.lat, state.lng);
+              executeAutoTag(me, { id: null, name: "STORM" }, state.lat, state.lng);
             }
           }
         } else {
@@ -1306,12 +2012,11 @@
         }
       }
 
-      // 5. Proximity Auto-Tag Check
+      // 8. Proximity Auto-Tag Check
       if (inHeadStart) return;
 
-      const seekers = players.filter((p) => p.role === "seeker");
-      const tagRange = data.tagRange || 15;
-      const tagTime = data.tagTime || 5;
+      const tagRange = Number(data.tagRange || 15);
+      const tagTime = Number(data.tagTime || 5);
 
       if (me && me.role === "hider" && seekers.length > 0) {
         let minDist = Infinity;
@@ -1371,40 +2076,123 @@
       }
     }
 
+    function spawnSupplyDrop(type, currentRadius, timerField, cooldownMs) {
+      if (!state.roomData || !db) return;
+      const now = serverNow();
+      const existingDrops = Object.values(state.roomData.supplyDrops || {});
+      const dropId = "drop_" + now + "_" + Math.floor(Math.random() * 999);
+      const pos = randomPointInCircle(
+        Number(state.roomData.zoneCenterLat),
+        Number(state.roomData.zoneCenterLng),
+        Math.max(40, currentRadius)
+      );
+
+      const updates = {};
+      updates[timerField] = now + cooldownMs;
+      // Keep max 4 active drops on the map so it stays clean
+      if (existingDrops.length < 4) {
+        updates[`supplyDrops/${dropId}`] = {
+          id: dropId,
+          type: type,
+          lat: pos.lat,
+          lng: pos.lng,
+          spawnedAt: now
+        };
+      }
+      db.ref(`rooms/${state.roomCode}`).update(updates);
+    }
+
+    function collectSupplyDrop(dropId, drop, me) {
+      if (!state.roomData || !db) return;
+      const now = serverNow();
+      const players = Object.values(state.roomData.players || {});
+      const revealMs = (Number(state.roomData.pingDuration) || 20) * 1000;
+
+      const updates = {};
+      updates[`supplyDrops/${dropId}`] = null; // Remove from map
+      updates[`players/${me.id}/powerupsCount`] = (Number(me.powerupsCount) || 0) + 1;
+
+      if (drop.type === "radar") {
+        // Snapshot opposing team positions only
+        players.forEach((p) => {
+          updates[`players/${p.id}/pingLat`] = p.lat;
+          updates[`players/${p.id}/pingLng`] = p.lng;
+        });
+        if (me.role === "seeker") {
+          updates["seekerOnlyPingExpiresAt"] = now + revealMs;
+          showTagToast("1-WAY RADAR GRABBED! Hiders revealed to Seekers only.");
+        } else {
+          updates["hiderOnlyPingExpiresAt"] = now + revealMs;
+          showTagToast("1-WAY RADAR GRABBED! Seekers revealed to Hiders only.");
+        }
+      } else if (drop.type === "freeze") {
+        // Pause all pings for 2:30 (150,000ms)
+        const freezeMs = 150000;
+        const currentNext = Math.max(now, Number(state.roomData.nextPingAt || now));
+        updates["pingFreezeEndsAt"] = now + freezeMs;
+        updates["nextPingAt"] = currentNext + freezeMs;
+        showTagToast("PING FREEZE GRABBED! Radar pings paused for 2:30!");
+      } else if (drop.type === "tracker") {
+        // 10s Live Tracker for Seekers
+        updates["liveTrackExpiresAt"] = now + 10000;
+        showTagToast("LIVE TRACKER GRABBED! Tracking Hiders live for 10s!");
+      }
+
+      playPingChime();
+      db.ref(`rooms/${state.roomCode}`).update(updates);
+    }
+
     function executeAutoTag(victim, seeker, lat, lng) {
-      if (!state.roomCode || !db) return;
-      const eventId = "tag_" + Date.now() + "_" + victim.id;
+      if (!state.roomCode || !state.roomData || !db) return;
+      const now = serverNow();
+      const eventId = "tag_" + now + "_" + victim.id;
+      const startedAt = Number(state.roomData.roundStartedAt || now);
       const updates = {};
       updates[`players/${victim.id}/role`] = "seeker";
+      updates[`players/${victim.id}/taggedAt`] = now;
+      updates[`players/${victim.id}/survivedMs`] = Math.max(0, now - startedAt);
+
+      if (seeker && seeker.id && state.roomData.players && state.roomData.players[seeker.id]) {
+        const currentTags = Number(state.roomData.players[seeker.id].tagsCount || 0);
+        updates[`players/${seeker.id}/tagsCount`] = currentTags + 1;
+      }
+
       updates[`tagEvents/${eventId}`] = {
         victimId: victim.id,
         victimName: victim.name,
         seekerName: seeker ? seeker.name : "Seeker",
         lat: lat,
         lng: lng,
-        timestamp: Date.now()
+        timestamp: now
       };
       db.ref(`rooms/${state.roomCode}`).update(updates);
     }
 
     function triggerRadarPingAndShrink(currentRadius) {
       if (!state.roomData || !db) return;
-      const now = Date.now();
+      const now = serverNow();
       const players = Object.values(state.roomData.players || {});
-      const pingMs = (Number(state.roomData.pingInterval) || 300) * 1000;
+      const isLastHiderMode = state.roomData.gamemode === "last_hider";
+
+      const revealMs = isLastHiderMode ? 30000 : (Number(state.roomData.pingDuration) || 20) * 1000;
+      const intervalMs = isLastHiderMode ? 30000 : (Number(state.roomData.pingInterval) || 300) * 1000;
+      // In Last Hider Standing: next 30s countdown doesn't start until the 30s ping is done!
+      const nextPingAt = isLastHiderMode ? (now + revealMs + intervalMs) : (now + intervalMs);
+      const shrinkDurationMs = nextPingAt - now;
+
       const shrinkPct = Number(state.roomData.zoneShrinkPct ?? 10);
       const startRad = Math.max(25, Math.round(currentRadius || Number(state.roomData.zoneRadius) || 400));
       const nextTarget = shrinkPct > 0 ? Math.max(25, Math.round(startRad * (1 - shrinkPct / 100))) : startRad;
-      const revealMs = (Number(state.roomData.pingDuration) || 20) * 1000;
 
       const updates = {
-        nextPingAt: now + pingMs,
+        nextPingAt: nextPingAt,
         pingExpiresAt: now + revealMs,
+        pingId: (Number(state.roomData.pingId) || 0) + 1,
         zoneRadius: nextTarget,
         zoneStartRadius: startRad,
         zoneTargetRadius: nextTarget,
         zoneShrinkStartAt: now,
-        zoneShrinkEndAt: now + pingMs
+        zoneShrinkEndAt: now + shrinkDurationMs
       };
       players.forEach((p) => {
         updates[`players/${p.id}/pingLat`] = p.lat;
@@ -1412,6 +2200,112 @@
       });
       db.ref(`rooms/${state.roomCode}`).update(updates);
     }
+
+    function endRoundWithVictory(winner, reason) {
+      if (!state.roomCode || !state.roomData || !db) return;
+      const now = serverNow();
+      const startedAt = Number(state.roomData.roundStartedAt || now);
+      const players = Object.values(state.roomData.players || {});
+      const updates = {
+        status: "victory",
+        victory: {
+          winner: winner,
+          reason: reason,
+          endedAt: now
+        }
+      };
+      // Finalize survival times for still-alive hiders
+      players.forEach((p) => {
+        if (!p.wasInitialSeeker && p.role === "hider") {
+          updates[`players/${p.id}/survivedMs`] = Math.max(0, now - startedAt);
+        }
+      });
+      db.ref(`rooms/${state.roomCode}`).update(updates);
+    }
+
+    function renderVictoryScreen(data) {
+      const v = data.victory || { winner: "hiders", reason: "Operation complete." };
+      const hero = document.getElementById("victory-hero");
+      const title = document.getElementById("victory-title");
+      const reasonEl = document.getElementById("victory-reason");
+
+      if (v.winner === "seekers") {
+        hero.className = "rounded-2xl p-6 border-2 text-center shadow-2xl bg-rose-950/60 border-rose-500";
+        title.className = "font-mono font-black text-3xl tracking-wider text-rose-400 my-2";
+        title.textContent = "SEEKERS WIN!";
+      } else {
+        hero.className = "rounded-2xl p-6 border-2 text-center shadow-2xl bg-emerald-950/60 border-emerald-400";
+        title.className = "font-mono font-black text-3xl tracking-wider text-emerald-400 my-2";
+        title.textContent = "HIDERS WIN!";
+      }
+      reasonEl.textContent = v.reason || "";
+
+      const players = Object.values(data.players || {});
+      const startedAt = Number(data.roundStartedAt || v.endedAt || serverNow());
+      const endedAt = Number(v.endedAt || serverNow());
+
+      const stats = players.map((p) => {
+        let livedMs = Number(p.survivedMs || 0);
+        if (!p.wasInitialSeeker && p.role === "hider" && livedMs === 0) {
+          livedMs = Math.max(0, endedAt - startedAt);
+        }
+        return {
+          name: p.name,
+          role: p.role,
+          wasInitialSeeker: !!p.wasInitialSeeker,
+          tags: Number(p.tagsCount || 0),
+          livedSec: Math.floor(livedMs / 1000),
+          drops: Number(p.powerupsCount || 0)
+        };
+      });
+
+      // Top Hunter
+      const byTags = [...stats].sort((a, b) => b.tags - a.tags);
+      const topHunter = byTags[0];
+      document.getElementById("award-hunter-name").textContent = topHunter && topHunter.tags > 0 ? topHunter.name : "None";
+      document.getElementById("award-hunter-stat").textContent = topHunter ? `${topHunter.tags} TAGS` : "0 TAGS";
+
+      // Longest Surviving Hider
+      const hiderStats = stats.filter((s) => !s.wasInitialSeeker).sort((a, b) => b.livedSec - a.livedSec);
+      const topSurvivor = hiderStats[0];
+      document.getElementById("award-survivor-name").textContent = topSurvivor ? topSurvivor.name : "None";
+      document.getElementById("award-survivor-stat").textContent = topSurvivor ? formatMMSS(topSurvivor.livedSec) : "00:00";
+
+      // Most Power-Ups
+      const byDrops = [...stats].sort((a, b) => b.drops - a.drops);
+      const topLoot = byDrops[0];
+      document.getElementById("award-loot-name").textContent = topLoot && topLoot.drops > 0 ? topLoot.name : "None";
+      document.getElementById("award-loot-stat").textContent = topLoot ? `${topLoot.drops} DROPS` : "0 DROPS";
+
+      // Full Leaderboard Table
+      const lb = document.getElementById("victory-leaderboard");
+      lb.innerHTML = "";
+      stats.sort((a, b) => (b.tags * 1000 + b.livedSec + b.drops * 30) - (a.tags * 1000 + a.livedSec + a.drops * 30));
+      stats.forEach((s) => {
+        const li = document.createElement("li");
+        li.className = "grid grid-cols-12 items-center py-2";
+        li.innerHTML = `
+          <span class="col-span-5 font-bold text-white truncate">${escapeHtml(s.name)}</span>
+          <span class="col-span-2 text-center text-rose-400 font-bold">${s.tags}</span>
+          <span class="col-span-3 text-center text-emerald-400">${s.wasInitialSeeker ? 'SEEKER' : formatMMSS(s.livedSec)}</span>
+          <span class="col-span-2 text-right text-cyan-400">${s.drops}</span>
+        `;
+        lb.appendChild(li);
+      });
+
+      if (state.isHost) {
+        document.getElementById("btn-back-lobby").classList.remove("hidden");
+        document.getElementById("waiting-host-msg").classList.add("hidden");
+      } else {
+        document.getElementById("btn-back-lobby").classList.add("hidden");
+        document.getElementById("waiting-host-msg").classList.remove("hidden");
+      }
+    }
+
+    document.getElementById("btn-back-lobby").addEventListener("click", () => {
+      if (!state.isHost || !state.roomCode || !db) return;
+      db.ref(`rooms/${state.roomCode}`).update({ status: "lobby" });
+    });
 
     document.getElementById("btn-end-game").addEventListener("click", () => {
       if (!state.isHost || !state.roomCode || !db) return;
@@ -1429,12 +2323,15 @@
         db.ref(`rooms/${state.roomCode}/players/${state.playerId}`).remove();
         db.ref(`rooms/${state.roomCode}`).off();
       }
+      localStorage.removeItem("pingops_last_room");
+      document.getElementById("rejoin-banner").classList.add("hidden");
       stopGameLoop();
+      releaseScreenWakeLock();
       state.roomCode = null;
       switchView("view-home");
     });
 
-    // 9. POCKET LOCK HOLD-TO-UNLOCK
+    // 11. POCKET LOCK HOLD-TO-UNLOCK + SCREEN WAKE LOCK
     const pocketOverlay = document.getElementById("pocket-overlay");
     const unlockFill = document.getElementById("unlock-fill");
     let holdTimer = null;
@@ -1442,6 +2339,7 @@
 
     document.getElementById("btn-pocket").addEventListener("click", () => {
       pocketOverlay.classList.remove("hidden");
+      requestScreenWakeLock();
     });
 
     const wrap = document.getElementById("unlock-bar-wrap");
@@ -1455,6 +2353,7 @@
           clearInterval(holdTimer);
           pocketOverlay.classList.add("hidden");
           unlockFill.style.width = "0%";
+          releaseScreenWakeLock();
         }
       }, 100);
     });
