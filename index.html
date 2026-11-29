@@ -40,6 +40,19 @@
       70% { box-shadow: 0 0 0 22px rgba(245, 158, 11, 0); }
       100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
     }
+    @keyframes stormScreenFlash {
+      0%, 100% {
+        box-shadow: inset 0 0 70px 25px rgba(239, 68, 68, 0.75);
+        background-color: rgba(220, 38, 38, 0.16);
+      }
+      50% {
+        box-shadow: inset 0 0 115px 45px rgba(239, 68, 68, 0.95);
+        background-color: rgba(220, 38, 38, 0.34);
+      }
+    }
+    .storm-red-flash {
+      animation: stormScreenFlash 0.85s infinite;
+    }
     .marker-hider {
       background: #10b981;
       border: 2px solid #ecfdf5;
@@ -68,6 +81,9 @@
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
+
+  <!-- FULL-SCREEN RED STORM OVERLAY (NON-BLOCKING) -->
+  <div id="storm-red-overlay" class="hidden fixed inset-0 z-40 pointer-events-none storm-red-flash"></div>
 
   <!-- GLOBAL TOP BAR -->
   <header class="sticky top-0 z-30 bg-[#0b111e]/95 backdrop-blur border-b border-slate-800 px-4 py-3 flex items-center justify-between">
@@ -103,7 +119,7 @@
 
       <div class="bg-[#111827] border border-slate-800 rounded-2xl p-4 shadow-xl">
         <span class="text-xs font-mono font-bold text-cyan-400 tracking-wider block mb-1.5">02 // DEPLOY NEW OPERATION</span>
-        <p class="text-xs text-slate-400 mb-3 leading-relaxed">Create a private 4-letter lobby, configure the purple storm zone, radar pings & tag range, and spin the wheel.</p>
+        <p class="text-xs text-slate-400 mb-3 leading-relaxed">Create a private 4-letter lobby, configure the moving purple storm, radar pings & tag range, and spin the wheel.</p>
         <button id="btn-create" type="button"
           class="w-full py-3.5 rounded-xl font-mono font-extrabold text-sm tracking-wider text-slate-950 bg-gradient-to-r from-emerald-400 to-cyan-400 active:scale-[0.98] transition shadow-lg shadow-emerald-500/20">
           + CREATE HOST LOBBY
@@ -209,7 +225,7 @@
             </select>
           </div>
           <div>
-            <label class="block text-[10px] font-mono text-purple-300 mb-1">SHRINK PER PING</label>
+            <label class="block text-[10px] font-mono text-purple-300 mb-1">SHRINK PER PHASE</label>
             <select id="select-zone-shrink" class="w-full bg-[#090d16] border border-purple-500/40 rounded-lg px-2.5 py-2 text-xs font-mono text-white">
               <option value="0">0% (No Shrink)</option>
               <option value="5">5% Shrink</option>
@@ -285,7 +301,7 @@
       <div id="role-banner" class="rounded-2xl p-3.5 border flex items-center justify-between bg-emerald-950/40 border-emerald-500/40">
         <div>
           <span id="role-label" class="font-mono font-black text-base tracking-wider text-emerald-400">HIDER // EVADE</span>
-          <p id="role-sub" class="text-[11px] text-slate-300">Stay inside the purple storm circle.</p>
+          <p id="role-sub" class="text-[11px] text-slate-300">Seekers only appear on pings. Stay inside the zone.</p>
         </div>
         <div class="text-right">
           <span id="timer-caption" class="text-[10px] font-mono text-slate-400 block">NEXT PING</span>
@@ -295,18 +311,26 @@
 
       <!-- RADAR PING ACTIVE BANNER -->
       <div id="ping-active-banner" class="hidden rounded-2xl px-3.5 py-2.5 border border-cyan-400/60 bg-cyan-950/70 flex items-center justify-between text-xs font-mono font-bold text-cyan-200">
-        <span>RADAR PING ACTIVE — POSITIONS REVEALED</span>
+        <span>RADAR PING ACTIVE — ALL POSITIONS REVEALED</span>
         <span id="ping-active-secs">20s</span>
       </div>
 
-      <!-- OUTSIDE STORM ZONE WARNING -->
-      <div id="zone-alert" class="hidden rounded-2xl p-3 border-2 border-purple-500 bg-purple-950/90 animate-pulse">
-        <div class="flex items-center justify-between text-xs font-mono font-extrabold text-purple-200 mb-1.5">
-          <span id="zone-alert-text">IN THE STORM! GET BACK INSIDE!</span>
-          <span id="zone-alert-countdown">15s</span>
+      <!-- OUTSIDE STORM ZONE WARNING (BRIGHT RED + DIRECTIONAL ARROW) -->
+      <div id="zone-alert" class="hidden relative z-50 rounded-2xl p-3.5 border-2 border-red-500 bg-red-950/95 shadow-xl shadow-red-600/30">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div class="flex items-center gap-2.5">
+            <div id="zone-dir-arrow" class="w-10 h-10 rounded-full bg-red-500/30 border-2 border-red-400 flex items-center justify-center text-white text-xl font-black transition-transform duration-300">
+              &#8593;
+            </div>
+            <div>
+              <div id="zone-alert-text" class="text-xs font-mono font-black text-red-200 tracking-wider">IN THE STORM!</div>
+              <div id="zone-direction-text" class="text-xs font-mono font-bold text-white">HEAD NORTH (20m TO SAFE ZONE)</div>
+            </div>
+          </div>
+          <span id="zone-alert-countdown" class="font-mono font-black text-2xl text-red-300">15s</span>
         </div>
-        <div class="w-full h-2 rounded-full bg-slate-900 overflow-hidden">
-          <div id="zone-alert-bar" class="h-full bg-purple-400 transition-all duration-300" style="width: 0%"></div>
+        <div class="w-full h-2.5 rounded-full bg-slate-950 overflow-hidden">
+          <div id="zone-alert-bar" class="h-full bg-red-500 transition-all duration-300" style="width: 0%"></div>
         </div>
       </div>
 
@@ -390,22 +414,27 @@
     document.addEventListener("touchstart", unlockAudio, { passive: true });
     document.addEventListener("click", unlockAudio, { passive: true });
 
-    function pulseZoneWarningAlert() {
+    function pulseStormWarningAlert() {
+      // Strong double vibration pulse every second on Android
       if (navigator.vibrate) {
-        try { navigator.vibrate(250); } catch (e) {}
+        try { navigator.vibrate([300, 100, 300]); } catch (e) {}
       }
+      // Urgent double-beep fallback for iOS Safari
       try {
         if (audioCtx && audioCtx.state === "running") {
-          const osc = audioCtx.createOscillator();
-          const gain = audioCtx.createGain();
-          osc.type = "sine";
-          osc.frequency.value = 880;
-          gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.14);
-          osc.connect(gain);
-          gain.connect(audioCtx.destination);
-          osc.start();
-          osc.stop(audioCtx.currentTime + 0.15);
+          const now = audioCtx.currentTime;
+          [0, 0.18].forEach((offset) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = "sawtooth";
+            osc.frequency.value = 920;
+            gain.gain.setValueAtTime(0.11, now + offset);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.13);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now + offset);
+            osc.stop(now + offset + 0.14);
+          });
         }
       } catch (e) {}
     }
@@ -488,11 +517,14 @@
       markerRoles: {},
       tagMarkers: {},
       zoneCircle: null,
+      nextZoneCircle: null,
       stormPolygon: null,
+      escapeLine: null,
       hasFitZone: false,
       seenTagIds: {},
       proximitySeconds: 0,
       outsideZoneSeconds: 0,
+      lastPingTriggeredAt: 0,
       botProximity: {},
       gameLoopInterval: null
     };
@@ -530,7 +562,7 @@
     }
     startGPS();
 
-    // 4. HELPERS
+    // 4. HELPERS & MATH
     function showError(msg) {
       const el = document.getElementById("error-banner");
       el.textContent = msg;
@@ -574,6 +606,39 @@
         Math.sin(dLon / 2) * Math.sin(dLon / 2);
       const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
       return R * c;
+    }
+
+    function getBearingDeg(lat1, lon1, lat2, lon2) {
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const toDeg = (rad) => (rad * 180) / Math.PI;
+      const dLon = toRad(lon2 - lon1);
+      const y = Math.sin(dLon) * Math.cos(toRad(lat2));
+      const x =
+        Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+        Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
+      return (toDeg(Math.atan2(y, x)) + 360) % 360;
+    }
+
+    function bearingToCompass(deg) {
+      const dirs = ["NORTH", "NORTH-EAST", "EAST", "SOUTH-EAST", "SOUTH", "SOUTH-WEST", "WEST", "NORTH-WEST"];
+      return dirs[Math.round(deg / 45) % 8];
+    }
+
+    function getCurrentZoneRadius(data, now) {
+      if (!data) return 400;
+      const startRad = Number(data.zoneStartRadius ?? data.zoneRadius ?? 400);
+      const targetRad = Number(data.zoneTargetRadius ?? data.zoneRadius ?? startRad);
+      const startAt = Number(data.zoneShrinkStartAt || 0);
+      const endAt = Number(data.zoneShrinkEndAt || 0);
+
+      if (!startAt || !endAt || endAt <= startAt || startRad === targetRad) {
+        return Math.max(25, targetRad);
+      }
+      if (now <= startAt) return Math.max(25, startRad);
+      if (now >= endAt) return Math.max(25, targetRad);
+
+      const progress = (now - startAt) / (endAt - startAt);
+      return Math.max(25, startRad + (targetRad - startRad) * progress);
     }
 
     // Build inverted storm ring (purple everywhere OUTSIDE the safe zone circle)
@@ -627,6 +692,10 @@
           tagRange: 15,
           tagTime: 5,
           zoneRadius: 400,
+          zoneStartRadius: 400,
+          zoneTargetRadius: 400,
+          zoneShrinkStartAt: 0,
+          zoneShrinkEndAt: 0,
           zoneShrinkPct: 10,
           zoneCenterLat: state.lat,
           zoneCenterLng: state.lng,
@@ -815,6 +884,7 @@
           clearInterval(spinTimer);
           const chosen = players[Math.floor(Math.random() * players.length)];
           const now = Date.now();
+          const headEndsAt = now + headSec * 1000;
           const updates = {};
           players.forEach((p) => {
             updates[`players/${p.id}/role`] = p.id === chosen.id ? "seeker" : "hider";
@@ -830,21 +900,25 @@
           updates["zoneCenterLat"] = state.lat;
           updates["zoneCenterLng"] = state.lng;
           updates["zoneRadius"] = startZoneRadius;
+          updates["zoneStartRadius"] = startZoneRadius;
+          updates["zoneTargetRadius"] = startZoneRadius;
+          updates["zoneShrinkStartAt"] = now;
+          updates["zoneShrinkEndAt"] = headEndsAt;
           updates["zoneShrinkPct"] = zoneShrinkPct;
-          updates["headStartEndsAt"] = now + headSec * 1000;
-          updates["nextPingAt"] = now + headSec * 1000;
+          updates["headStartEndsAt"] = headEndsAt;
+          updates["nextPingAt"] = headEndsAt;
           updates["pingExpiresAt"] = 0;
           db.ref(`rooms/${state.roomCode}`).update(updates);
         }
       }, 140);
     });
 
-    // 8. MAP, PURPLE STORM ZONE, PROXIMITY AUTO-TAG & TAG SITE MARKERS
+    // 8. MAP, PROGRESSIVE PURPLE STORM, PROXIMITY AUTO-TAG & TAG SITE MARKERS
     function initMapIfNeeded(data) {
       if (state.map) {
         setTimeout(() => {
           state.map.invalidateSize();
-          if (state.roomData) updateZoneCircle(state.roomData);
+          if (state.roomData) updateZoneCircle(state.roomData, getCurrentZoneRadius(state.roomData, Date.now()));
         }, 180);
         return;
       }
@@ -856,12 +930,11 @@
         className: "tactical-tiles"
       }).addTo(state.map);
 
-      // Force Leaflet layout recalculation after view-game becomes visible so storm circle always renders
       setTimeout(() => {
         if (state.map) {
           state.map.invalidateSize();
           if (state.roomData) {
-            updateZoneCircle(state.roomData);
+            updateZoneCircle(state.roomData, getCurrentZoneRadius(state.roomData, Date.now()));
             fitMapToZone();
           }
         }
@@ -885,9 +958,17 @@
         state.map.removeLayer(state.zoneCircle);
         state.zoneCircle = null;
       }
+      if (state.nextZoneCircle) {
+        state.map.removeLayer(state.nextZoneCircle);
+        state.nextZoneCircle = null;
+      }
       if (state.stormPolygon) {
         state.map.removeLayer(state.stormPolygon);
         state.stormPolygon = null;
+      }
+      if (state.escapeLine) {
+        state.map.removeLayer(state.escapeLine);
+        state.escapeLine = null;
       }
       state.markers = {};
       state.markerRoles = {};
@@ -899,19 +980,22 @@
       state.botProximity = {};
       document.getElementById("proximity-alert").classList.add("hidden");
       document.getElementById("zone-alert").classList.add("hidden");
+      document.getElementById("storm-red-overlay").classList.add("hidden");
       document.getElementById("ping-active-banner").classList.add("hidden");
     }
 
-    function updateZoneCircle(data) {
-      if (!state.map) return;
+    function updateZoneCircle(data, currentRadius) {
+      if (!state.map || !data) return;
       const centerLat = Number(data.zoneCenterLat);
       const centerLng = Number(data.zoneCenterLng);
-      const radius = Math.max(10, Math.round(Number(data.zoneRadius) || 400));
+      const radius = Math.max(10, Number(currentRadius) || Number(data.zoneRadius) || 400);
+      const targetRad = Math.max(10, Number(data.zoneTargetRadius ?? radius));
       if (!isFinite(centerLat) || !isFinite(centerLng)) return;
 
-      const shrinkPct = Number(data.zoneShrinkPct ?? 10);
+      const displayRad = Math.round(radius);
+      const displayTarget = Math.round(targetRad);
       document.getElementById("zone-hud").textContent =
-        shrinkPct > 0 ? `STORM: ${radius}m (-${shrinkPct}%/ping)` : `STORM: ${radius}m`;
+        displayTarget < displayRad ? `STORM: ${displayRad}m -> ${displayTarget}m` : `STORM: ${displayRad}m`;
 
       const stormLatLngs = buildStormPolygonLatLngs(centerLat, centerLng, radius);
 
@@ -928,7 +1012,7 @@
         state.stormPolygon.setLatLngs(stormLatLngs);
       }
 
-      // 2. Bright glowing purple storm wall ring right on the boundary
+      // 2. Bright glowing purple storm wall ring
       if (!state.zoneCircle) {
         state.zoneCircle = L.circle([centerLat, centerLng], {
           radius: radius,
@@ -943,6 +1027,27 @@
         state.zoneCircle.setRadius(radius);
       }
 
+      // 3. Dashed white target ring showing where the storm is shrinking to
+      if (displayTarget < displayRad) {
+        if (!state.nextZoneCircle) {
+          state.nextZoneCircle = L.circle([centerLat, centerLng], {
+            radius: targetRad,
+            color: "#f8fafc",
+            fill: false,
+            weight: 1.5,
+            opacity: 0.65,
+            dashArray: "6 6",
+            interactive: false
+          }).addTo(state.map);
+        } else {
+          state.nextZoneCircle.setLatLng([centerLat, centerLng]);
+          state.nextZoneCircle.setRadius(targetRad);
+        }
+      } else if (state.nextZoneCircle) {
+        state.map.removeLayer(state.nextZoneCircle);
+        state.nextZoneCircle = null;
+      }
+
       if (!state.hasFitZone) {
         state.hasFitZone = true;
         setTimeout(fitMapToZone, 120);
@@ -955,6 +1060,7 @@
       const me = data.players ? data.players[state.playerId] : null;
       if (!me) return;
 
+      const amSeeker = me.role === "seeker";
       const pingActive = Date.now() < (data.pingExpiresAt || 0);
       const activeIds = new Set();
 
@@ -962,11 +1068,16 @@
         const isSeeker = p.role === "seeker";
         const isMe = p.id === state.playerId;
 
+        // Visibility rules:
+        // - Always show yourself live
+        // - Seekers see fellow Seekers live
+        // - Hiders CANNOT see Seekers until a radar ping fires (and vice-versa)
+        // - During a ping, opposing/other players appear at their frozen pingLat/pingLng
         let shouldShow = false;
         let lat = null;
         let lng = null;
 
-        if (isMe || isSeeker) {
+        if (isMe || (amSeeker && isSeeker)) {
           shouldShow = !!(p.lat && p.lng);
           lat = p.lat;
           lng = p.lng;
@@ -982,7 +1093,8 @@
             className: isSeeker ? "marker-seeker" : "marker-hider",
             iconSize: [16, 16]
           });
-          const label = (!isMe && !isSeeker) ? `${p.name} (PING)` : p.name;
+          const isPingPin = !isMe && !(amSeeker && isSeeker);
+          const label = isPingPin ? `${p.name} (PING)` : p.name;
 
           if (!state.markers[p.id]) {
             state.markers[p.id] = L.marker([lat, lng], { icon })
@@ -1025,13 +1137,13 @@
         banner.className = "rounded-2xl p-3.5 border flex items-center justify-between bg-rose-950/50 border-rose-500/50";
         roleLabel.className = "font-mono font-black text-base tracking-wider text-rose-400";
         roleLabel.textContent = "SEEKER // HUNT";
-        roleSub.textContent = `Hiders only appear on radar pings. Get within ${tagRange}m for ${tagTime}s.`;
+        roleSub.textContent = `Hiders only appear on pings. Get within ${tagRange}m for ${tagTime}s.`;
         document.getElementById("proximity-alert").classList.add("hidden");
       } else {
         banner.className = "rounded-2xl p-3.5 border flex items-center justify-between bg-emerald-950/40 border-emerald-500/40";
         roleLabel.className = "font-mono font-black text-base tracking-wider text-emerald-400";
         roleLabel.textContent = "HIDER // EVADE";
-        roleSub.textContent = `Stay inside the purple storm circle & >${tagRange}m from Seekers.`;
+        roleSub.textContent = `Seekers only appear on pings. Stay inside the storm.`;
       }
 
       if (state.isHost) {
@@ -1040,7 +1152,7 @@
         document.getElementById("btn-end-game").classList.add("hidden");
       }
 
-      updateZoneCircle(data);
+      updateZoneCircle(data, getCurrentZoneRadius(data, Date.now()));
       refreshPlayerMarkers(data);
 
       const rosterEl = document.getElementById("game-roster");
@@ -1111,7 +1223,11 @@
       document.getElementById("timer-caption").textContent = inHeadStart ? "HEAD START" : "NEXT PING";
       document.getElementById("ping-timer").textContent = `${mins}:${secs}`;
 
-      // 2. Update Radar Ping Active Banner & Refresh Marker Visibility
+      // 2. Smoothly animate the purple storm radius every second
+      const currentRadius = getCurrentZoneRadius(data, now);
+      updateZoneCircle(data, currentRadius);
+
+      // 3. Update Radar Ping Active Banner & Refresh Marker Visibility
       const pingRemaining = Math.max(0, Math.ceil(((data.pingExpiresAt || 0) - now) / 1000));
       const pingBanner = document.getElementById("ping-active-banner");
       if (pingRemaining > 0) {
@@ -1122,33 +1238,59 @@
       }
       refreshPlayerMarkers(data);
 
-      // Host fires radar ping + shrinks purple storm when countdown hits 0
-      if (!inHeadStart && diff === 0 && state.isHost) {
-        triggerRadarPingAndShrink();
+      // Host fires radar ping + begins next progressive storm shrink phase when countdown hits 0
+      if (!inHeadStart && diff === 0 && state.isHost && (now - state.lastPingTriggeredAt > 3000)) {
+        state.lastPingTriggeredAt = now;
+        triggerRadarPingAndShrink(currentRadius);
       }
 
       const players = Object.values(data.players || {});
       const me = data.players ? data.players[state.playerId] : null;
       const zoneGrace = data.zoneGrace || 15;
 
-      // 3. Purple Storm Boundary Check
-      if (me && data.zoneCenterLat && data.zoneCenterLng && data.zoneRadius) {
+      // 4. Purple Storm Boundary Check (Red screen + vibration + escape direction + map guide line)
+      if (me && data.zoneCenterLat && data.zoneCenterLng) {
         const distFromCenter = getDistanceMeters(state.lat, state.lng, data.zoneCenterLat, data.zoneCenterLng);
         const zoneAlert = document.getElementById("zone-alert");
-        if (distFromCenter > data.zoneRadius) {
+        const redOverlay = document.getElementById("storm-red-overlay");
+
+        if (distFromCenter > currentRadius) {
           state.outsideZoneSeconds += 1;
-          pulseZoneWarningAlert();
+          pulseStormWarningAlert();
+
           const remaining = Math.max(0, zoneGrace - state.outsideZoneSeconds);
           const pct = Math.min(100, (state.outsideZoneSeconds / zoneGrace) * 100);
-          const overBy = Math.round(distFromCenter - data.zoneRadius);
+          const overBy = Math.max(1, Math.round(distFromCenter - currentRadius));
+          const bearing = getBearingDeg(state.lat, state.lng, data.zoneCenterLat, data.zoneCenterLng);
+          const compass = bearingToCompass(bearing);
+
+          redOverlay.classList.remove("hidden");
           zoneAlert.classList.remove("hidden");
-          document.getElementById("zone-alert-text").textContent = `IN THE STORM (${overBy}m OUT)! GET BACK IN!`;
+          document.getElementById("zone-dir-arrow").style.transform = `rotate(${Math.round(bearing)}deg)`;
+          document.getElementById("zone-alert-text").textContent = "IN THE STORM! GET BACK IN!";
+          document.getElementById("zone-direction-text").textContent = `HEAD ${compass} (${overBy}m TO SAFE ZONE)`;
           document.getElementById("zone-alert-countdown").textContent = `${remaining}s`;
           document.getElementById("zone-alert-bar").style.width = `${pct}%`;
+
+          // Draw a dashed escape guide line on the map toward the safe zone center
+          if (state.map) {
+            const lineCoords = [[state.lat, state.lng], [data.zoneCenterLat, data.zoneCenterLng]];
+            if (!state.escapeLine) {
+              state.escapeLine = L.polyline(lineCoords, {
+                color: "#ef4444",
+                weight: 3,
+                dashArray: "8 6",
+                opacity: 0.95
+              }).addTo(state.map);
+            } else {
+              state.escapeLine.setLatLngs(lineCoords);
+            }
+          }
 
           if (state.outsideZoneSeconds >= zoneGrace) {
             state.outsideZoneSeconds = 0;
             zoneAlert.classList.add("hidden");
+            redOverlay.classList.add("hidden");
             if (me.role === "hider") {
               executeAutoTag(me, { name: "STORM" }, state.lat, state.lng);
             }
@@ -1156,10 +1298,15 @@
         } else {
           state.outsideZoneSeconds = 0;
           zoneAlert.classList.add("hidden");
+          redOverlay.classList.add("hidden");
+          if (state.escapeLine && state.map) {
+            state.map.removeLayer(state.escapeLine);
+            state.escapeLine = null;
+          }
         }
       }
 
-      // 4. Proximity Auto-Tag Check
+      // 5. Proximity Auto-Tag Check
       if (inHeadStart) return;
 
       const seekers = players.filter((p) => p.role === "seeker");
@@ -1240,19 +1387,24 @@
       db.ref(`rooms/${state.roomCode}`).update(updates);
     }
 
-    function triggerRadarPingAndShrink() {
+    function triggerRadarPingAndShrink(currentRadius) {
       if (!state.roomData || !db) return;
       const now = Date.now();
       const players = Object.values(state.roomData.players || {});
-      const currentRadius = Number(state.roomData.zoneRadius) || 400;
+      const pingMs = (Number(state.roomData.pingInterval) || 300) * 1000;
       const shrinkPct = Number(state.roomData.zoneShrinkPct ?? 10);
-      const nextRadius = shrinkPct > 0 ? Math.max(25, Math.round(currentRadius * (1 - shrinkPct / 100))) : currentRadius;
+      const startRad = Math.max(25, Math.round(currentRadius || Number(state.roomData.zoneRadius) || 400));
+      const nextTarget = shrinkPct > 0 ? Math.max(25, Math.round(startRad * (1 - shrinkPct / 100))) : startRad;
       const revealMs = (Number(state.roomData.pingDuration) || 20) * 1000;
 
       const updates = {
-        nextPingAt: now + (Number(state.roomData.pingInterval) || 300) * 1000,
+        nextPingAt: now + pingMs,
         pingExpiresAt: now + revealMs,
-        zoneRadius: nextRadius
+        zoneRadius: nextTarget,
+        zoneStartRadius: startRad,
+        zoneTargetRadius: nextTarget,
+        zoneShrinkStartAt: now,
+        zoneShrinkEndAt: now + pingMs
       };
       players.forEach((p) => {
         updates[`players/${p.id}/pingLat`] = p.lat;
