@@ -1,0 +1,1093 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>PING // OPS – Tactical GPS Hide & Seek</title>
+
+  <!-- iOS / PWA Fullscreen App Meta Tags -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PING // OPS" />
+  <meta name="theme-color" content="#090d16" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Leaflet CSS & JS (v1.9.4) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            obsidian: '#090d16',
+            panel: '#111827',
+            borderline: '#1f2937',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* Custom Tactical Styling & Safe-Area Support */
+    * {
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    input, select {
+      user-select: text;
+    }
+    body {
+      background-color: #090d16;
+      color: #f3f4f6;
+      font-family: 'Inter', sans-serif;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+      overflow-x: hidden;
+    }
+    .leaflet-container {
+      background: #070b12 !important;
+      font-family: 'Inter', sans-serif;
+    }
+    /* Dark-mode map tiles inversion filter for crisp tactical radar aesthetic */
+    .tactical-tiles {
+      filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(95%) saturate(80%);
+    }
+    /* Pulse animations for radar markers */
+    @keyframes radarPulseEmerald {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+      70% { box-shadow: 0 0 0 18px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+    @keyframes radarPulseCrimson {
+      0% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.75); }
+      70% { box-shadow: 0 0 0 20px rgba(244, 63, 94, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0); }
+    }
+    .marker-hider {
+      background: #10b981;
+      border: 2px solid #ecfdf5;
+      border-radius: 9999px;
+      animation: radarPulseEmerald 2s infinite;
+    }
+    .marker-seeker {
+      background: #f43f5e;
+      border: 2px solid #fff1f2;
+      border-radius: 9999px;
+      animation: radarPulseCrimson 1.6s infinite;
+    }
+    /* Smooth Pocket Mode hold progress bar */
+    .hold-fill {
+      transition: width 0.05s linear;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between">
+
+  <!-- ==================== GLOBAL TOP BAR ==================== -->
+  <header class="sticky top-0 z-30 bg-obsidian/90 backdrop-blur-md border-b border-gray-800/80 px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-2.5">
+      <div class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center">
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+      </div>
+      <div>
+        <h1 class="font-mono font-extrabold tracking-wider text-sm text-white leading-none">PING // OPS</h1>
+        <p class="text-[10px] font-mono text-gray-400 tracking-widest mt-0.5">INFECTION PROTOCOL</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <!-- Live Firebase Sync Status Pill -->
+      <div id="syncBadge" class="px-2.5 py-1 rounded-full text-[11px] font-mono font-bold flex items-center gap-1.5 bg-amber-500/15 text-amber-400 border border-amber-500/30">
+        <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+        <span id="syncText">CONNECTING...</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== TOAST NOTIFICATION BANNER ==================== -->
+  <div id="toastContainer" class="fixed top-16 left-4 right-4 z-50 pointer-events-none flex flex-col items-center gap-2"></div>
+
+  <!-- ==================== MAIN CONTENT AREA ==================== -->
+  <main class="flex-1 w-full max-w-lg mx-auto px-4 py-4 flex flex-col">
+
+    <!-- VIEW 1: HOME (CREATE OR JOIN LOBBY) -->
+    <section id="viewHome" class="flex-1 flex flex-col justify-center gap-5 my-auto">
+      <div class="bg-panel/90 border border-gray-800 rounded-2xl p-5 shadow-2xl">
+        <div class="flex items-center justify-between mb-4">
+          <span class="text-xs font-mono uppercase tracking-widest text-emerald-400">01 // Callsign</span>
+          <span class="text-[11px] font-mono text-gray-500">GPS REQUIRED</span>
+        </div>
+
+        <label class="block text-xs font-medium text-gray-400 mb-1.5">Your Operator Name</label>
+        <input id="inputPlayerName" type="text" maxlength="16" placeholder="e.g. Ghost, Viper, Ethan..."
+          class="w-full bg-obsidian border border-gray-700 focus:border-emerald-500 rounded-xl px-4 py-3 text-white font-semibold text-base outline-none transition" />
+      </div>
+
+      <!-- Host New Game Card -->
+      <div class="bg-panel/90 border border-gray-800 rounded-2xl p-5 shadow-2xl">
+        <span class="text-xs font-mono uppercase tracking-widest text-cyan-400 block mb-2">02 // Deploy New Operation</span>
+        <p class="text-xs text-gray-400 mb-4 leading-relaxed">Create a private 4-letter lobby, configure GPS ping intervals, and spin the wheel to pick the initial Seeker.</p>
+        <button id="btnCreateLobby"
+          class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-obsidian font-extrabold text-sm tracking-wide shadow-lg shadow-emerald-500/20 active:scale-[0.98] transition">
+          + CREATE HOST LOBBY
+        </button>
+      </div>
+
+      <!-- Join Existing Game Card -->
+      <div class="bg-panel/90 border border-gray-800 rounded-2xl p-5 shadow-2xl">
+        <span class="text-xs font-mono uppercase tracking-widest text-amber-400 block mb-2">03 // Join Squad Lobby</span>
+        <div class="flex gap-2.5">
+          <input id="inputRoomCode" type="text" maxlength="4" placeholder="CODE"
+            class="w-1/2 bg-obsidian border border-gray-700 focus:border-amber-400 rounded-xl px-4 py-3 text-center font-mono font-extrabold text-xl tracking-[0.35em] uppercase text-white outline-none transition" />
+          <button id="btnJoinLobby"
+            class="w-1/2 py-3 px-4 rounded-xl bg-gray-800 hover:bg-gray-700 border border-gray-600 text-white font-bold text-sm tracking-wide active:scale-[0.98] transition">
+            JOIN GAME
+          </button>
+        </div>
+      </div>
+
+      <!-- Add to Home Screen Tip -->
+      <div class="bg-gray-900/60 border border-gray-800/80 rounded-xl p-3.5 text-center">
+        <p class="text-[11px] text-gray-400 leading-relaxed">
+          <strong class="text-gray-200">Pro Tip:</strong> Tap Safari's <span class="text-cyan-400 font-semibold">Share → Add to Home Screen</span> for full-screen radar and reliable Pocket Mode GPS tracking.
+        </p>
+      </div>
+    </section>
+
+    <!-- VIEW 2: MULTIPLAYER LOBBY & SEEKER SPIN WHEEL -->
+    <section id="viewLobby" class="hidden flex-1 flex flex-col gap-4">
+      <!-- Room Code Banner -->
+      <div class="bg-panel border border-gray-800 rounded-2xl p-4 flex items-center justify-between">
+        <div>
+          <p class="text-[11px] font-mono text-gray-400 uppercase tracking-wider">Lobby Access Code</p>
+          <div class="flex items-center gap-3 mt-1">
+            <span id="lobbyCodeDisplay" class="font-mono font-extrabold text-3xl tracking-[0.25em] text-emerald-400">----</span>
+            <button id="btnCopyCode" class="px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs font-mono text-gray-200 border border-gray-700 active:scale-95 transition">
+              COPY
+            </button>
+          </div>
+        </div>
+        <button id="btnLeaveLobby" class="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-bold hover:bg-rose-500/20 transition">
+          LEAVE
+        </button>
+      </div>
+
+      <!-- Host Game Configuration (Visible to Host, Read-Only for Guests) -->
+      <div class="bg-panel border border-gray-800 rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-mono uppercase tracking-widest text-cyan-400">Mission Parameters</span>
+          <span id="roleBadgeLobby" class="text-[10px] font-mono px-2 py-0.5 rounded bg-gray-800 text-gray-300">PLAYER</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] text-gray-400 mb-1">GPS Ping Interval</label>
+            <select id="selectPingInterval" class="w-full bg-obsidian border border-gray-700 rounded-xl px-3 py-2.5 text-xs font-mono font-bold text-white outline-none">
+              <option value="60">Every 1 Min</option>
+              <option value="180">Every 3 Mins</option>
+              <option value="300" selected>Every 5 Mins</option>
+              <option value="600">Every 10 Mins</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-gray-400 mb-1">Hiding Head-Start</label>
+            <select id="selectHeadStart" class="w-full bg-obsidian border border-gray-700 rounded-xl px-3 py-2.5 text-xs font-mono font-bold text-white outline-none">
+              <option value="60">1 Minute</option>
+              <option value="180" selected>3 Minutes</option>
+              <option value="300">5 Minutes</option>
+              <option value="600">10 Minutes</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Automated Fair Seeker Spin Wheel -->
+      <div class="bg-panel border border-gray-800 rounded-2xl p-4 flex flex-col items-center">
+        <div class="w-full flex items-center justify-between mb-2">
+          <span class="text-xs font-mono uppercase tracking-widest text-rose-400">Seeker Selection Wheel</span>
+          <span id="wheelStatusLabel" class="text-[11px] font-mono text-gray-400">READY</span>
+        </div>
+
+        <div class="relative w-60 h-60 my-2 flex items-center justify-center">
+          <!-- Top Pointer Triangle -->
+          <div class="absolute -top-2 z-20 w-0 h-0 border-l-[10px] border-l-transparent border-r-[10px] border-r-transparent border-t-[18px] border-t-white drop-shadow-md"></div>
+          <canvas id="wheelCanvas" width="240" height="240" class="rounded-full shadow-2xl border-4 border-gray-800"></canvas>
+        </div>
+
+        <p id="selectedSeekerBanner" class="text-xs font-mono text-center text-gray-300 mt-1 min-h-[18px]">
+          Waiting for players to join...
+        </p>
+
+        <!-- Host Action Buttons -->
+        <div id="hostControlsLobby" class="w-full mt-3 flex flex-col gap-2">
+          <button id="btnSpinWheel"
+            class="w-full py-3 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-400 hover:to-amber-400 text-white font-extrabold text-sm tracking-wide shadow-lg shadow-rose-500/20 active:scale-[0.98] transition">
+            SPIN SEEKER WHEEL
+          </button>
+          <button id="btnStartMatch" disabled
+            class="w-full py-3 rounded-xl bg-emerald-500 disabled:bg-gray-800 disabled:text-gray-500 text-obsidian font-extrabold text-sm tracking-wide transition">
+            LAUNCH INFECTION MATCH
+          </button>
+        </div>
+      </div>
+
+      <!-- Roster List -->
+      <div class="bg-panel border border-gray-800 rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-2.5">
+          <span class="text-xs font-mono uppercase tracking-widest text-gray-400">Connected Operators</span>
+          <span id="playerCountBadge" class="text-xs font-mono font-bold text-emerald-400">0</span>
+        </div>
+        <ul id="lobbyPlayerList" class="flex flex-col gap-2"></ul>
+      </div>
+    </section>
+
+    <!-- VIEW 3: ACTIVE INFECTION GAMEPLAY & TACTICAL RADAR -->
+    <section id="viewGame" class="hidden flex-1 flex flex-col gap-3">
+      <!-- Top Status HUD -->
+      <div id="gameStatusCard" class="rounded-2xl p-3.5 border flex items-center justify-between bg-emerald-950/30 border-emerald-500/40">
+        <div>
+          <span id="myTeamBadge" class="text-[10px] font-mono font-extrabold uppercase tracking-widest px-2 py-0.5 rounded bg-emerald-500 text-obsidian">
+            HIDER
+          </span>
+          <h2 id="phaseTitle" class="text-sm font-bold text-white mt-1">Hiding Head-Start Active</h2>
+        </div>
+        <div class="text-right">
+          <p class="text-[10px] font-mono text-gray-400 uppercase">Next GPS Ping</p>
+          <p id="pingCountdownDisplay" class="font-mono font-extrabold text-xl text-cyan-400">03:00</p>
+        </div>
+      </div>
+
+      <!-- Interactive Leaflet Dark Tactical Map -->
+      <div class="relative w-full h-[46vh] min-h-[300px] rounded-2xl overflow-hidden border border-gray-800 shadow-2xl">
+        <div id="tacticalMap" class="w-full h-full z-10"></div>
+
+        <!-- Map Overlay Controls -->
+        <button id="btnRecenterMap"
+          class="absolute bottom-3 right-3 z-20 px-3 py-2 rounded-xl bg-obsidian/90 border border-gray-700 text-xs font-mono font-bold text-white shadow-lg active:scale-95 transition">
+          ◎ MY GPS
+        </button>
+
+        <div class="absolute top-3 left-3 z-20 px-2.5 py-1 rounded-lg bg-obsidian/85 border border-gray-800 text-[10px] font-mono text-gray-300">
+          HIDERS: <span id="aliveHidersCount" class="text-emerald-400 font-bold">0</span> | SEEKERS: <span id="activeSeekersCount" class="text-rose-400 font-bold">0</span>
+        </div>
+      </div>
+
+      <!-- Quick Tactical Actions -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <!-- Pocket Mode OLED Saver -->
+        <button id="btnEnterPocketMode"
+          class="py-3.5 px-3 rounded-xl bg-gray-900 hover:bg-gray-800 border border-gray-700 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 active:scale-95 transition">
+          <span class="text-cyan-400 font-mono text-sm">⚡ POCKET MODE</span>
+          <span class="text-[10px] text-gray-400 font-normal">Black Screen + GPS Lock</span>
+        </button>
+
+        <!-- Infection Tag / Self-Report Button -->
+        <button id="btnGotInfected"
+          class="py-3.5 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 font-bold text-xs flex flex-col items-center justify-center gap-1 active:scale-95 transition">
+          <span class="text-rose-400 font-mono text-sm">☣ I WAS TAGGED</span>
+          <span class="text-[10px] text-rose-300/80 font-normal">Switch to Seeker Team</span>
+        </button>
+      </div>
+
+      <!-- Live Operator Roster & Ping Feed -->
+      <div class="bg-panel border border-gray-800 rounded-2xl p-3.5">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[11px] font-mono uppercase tracking-wider text-gray-400">Squad Telemetry</span>
+          <button id="btnForcePingHost" class="hidden text-[10px] font-mono px-2 py-1 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+            FORCE PING NOW
+          </button>
+        </div>
+        <ul id="gamePlayerList" class="flex flex-col gap-1.5 max-h-40 overflow-y-auto"></ul>
+      </div>
+
+      <!-- Host End Match Button -->
+      <button id="btnEndMatchHost" class="hidden w-full py-2.5 rounded-xl bg-gray-900 border border-gray-700 text-gray-400 text-xs font-mono hover:text-white transition">
+        END OPERATION & RETURN TO LOBBY
+      </button>
+    </section>
+
+    <!-- VIEW 4: MATCH OVER SUMMARY -->
+    <section id="viewGameOver" class="hidden flex-1 flex flex-col justify-center items-center text-center gap-4 my-auto">
+      <div class="bg-panel border border-rose-500/40 rounded-2xl p-6 w-full shadow-2xl">
+        <span class="px-3 py-1 rounded-full bg-rose-500/20 text-rose-400 font-mono text-xs font-bold">OPERATION COMPLETE</span>
+        <h2 class="text-2xl font-extrabold text-white mt-3">ALL HIDERS INFECTED</h2>
+        <p id="gameOverSummary" class="text-xs text-gray-400 mt-2 font-mono">Every operator has been converted to the Seeker squad.</p>
+
+        <button id="btnBackToLobbyAfterEnd"
+          class="w-full mt-6 py-3.5 rounded-xl bg-emerald-500 text-obsidian font-extrabold text-sm tracking-wide active:scale-95 transition">
+          RETURN TO LOBBY
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== POCKET MODE OLED OVERLAY ==================== -->
+  <div id="pocketModeOverlay" class="hidden fixed inset-0 z-50 bg-black flex flex-col items-center justify-between p-8 select-none">
+    <div class="text-center mt-8 opacity-40">
+      <p class="font-mono text-xs tracking-[0.3em] text-emerald-500">PING // OPS ACTIVE</p>
+      <p id="pocketStatusText" class="font-mono text-[11px] text-gray-500 mt-2">GPS TELEMETRY LOCKED • SCREEN DIMMED</p>
+      <p id="pocketTimerText" class="font-mono text-2xl font-bold text-gray-600 mt-4">03:00</p>
+    </div>
+
+    <div class="w-full max-w-xs mb-8">
+      <p class="text-center font-mono text-[11px] text-gray-600 mb-3">PRESS & HOLD 1.5s TO UNLOCK</p>
+      <button id="btnUnlockPocket"
+        class="relative w-full h-14 rounded-2xl bg-gray-950 border border-gray-800 overflow-hidden flex items-center justify-center">
+        <div id="pocketHoldBar" class="hold-fill absolute left-0 top-0 bottom-0 bg-emerald-500/25 w-0"></div>
+        <span class="relative z-10 font-mono text-xs font-bold tracking-widest text-gray-400">HOLD TO WAKE</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== FIREBASE REALTIME DATABASE & APP ENGINE ==================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, set, get, update, onValue, onDisconnect, remove } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    // Live Firebase Realtime Database Configuration (ping-ops-eda34)
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyCQbyvBhcytb57KLXhaXixEZXxgvTjOu7s",
+      authDomain: "ping-ops-eda34.firebaseapp.com",
+      databaseURL: "https://ping-ops-eda34-default-rtdb.firebaseio.com",
+      projectId: "ping-ops-eda34",
+      storageBucket: "ping-ops-eda34.firebasestorage.app",
+      messagingSenderId: "840164116365",
+      appId: "1:840164116365:web:1ae5ba7ee6dd1176321fc4"
+    };
+
+    // Initialize Firebase
+    const app = initializeApp(FIREBASE_CONFIG);
+    const db = getDatabase(app);
+
+    // Monitor live Firebase connection state
+    const connectedRef = ref(db, ".info/connected");
+    onValue(connectedRef, (snap) => {
+      const badge = document.getElementById("syncBadge");
+      const dot = document.getElementById("syncDot");
+      const text = document.getElementById("syncText");
+      if (snap.val() === true) {
+        badge.className = "px-2.5 py-1 rounded-full text-[11px] font-mono font-bold flex items-center gap-1.5 bg-emerald-500/15 text-emerald-400 border border-emerald-500/30";
+        dot.className = "w-2 h-2 rounded-full bg-emerald-400 animate-pulse";
+        text.textContent = "LIVE SYNC";
+      } else {
+        badge.className = "px-2.5 py-1 rounded-full text-[11px] font-mono font-bold flex items-center gap-1.5 bg-rose-500/15 text-rose-400 border border-rose-500/30";
+        dot.className = "w-2 h-2 rounded-full bg-rose-400";
+        text.textContent = "RECONNECTING";
+      }
+    });
+
+    // Generate or retrieve persistent operator ID for this browser session
+    let myPlayerId = sessionStorage.getItem("pingops_uid");
+    if (!myPlayerId) {
+      myPlayerId = "op_" + Math.random().toString(36).substring(2, 10);
+      sessionStorage.setItem("pingops_uid", myPlayerId);
+    }
+
+    // Application State
+    let currentRoomCode = null;
+    let roomUnsubscribe = null;
+    let roomState = null;
+    let mapInstance = null;
+    let mapMarkers = {};
+    let currentGps = null;
+    let geoWatchId = null;
+    let wakeLockSentinel = null;
+    let gameTickInterval = null;
+    let lastWheelSpinTimestamp = 0;
+
+    // UI Helper: Toast Banner
+    function showToast(msg, type = "info") {
+      const container = document.getElementById("toastContainer");
+      const el = document.createElement("div");
+      const colors = {
+        info: "bg-gray-900 border-gray-700 text-gray-100",
+        success: "bg-emerald-950/95 border-emerald-500/50 text-emerald-300",
+        danger: "bg-rose-950/95 border-rose-500/50 text-rose-300"
+      };
+      el.className = `px-4 py-2.5 rounded-xl border text-xs font-mono font-bold shadow-xl transition-all duration-300 ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = "0";
+        setTimeout(() => el.remove(), 300);
+      }, 2800);
+    }
+
+    // UI Helper: Switch Active Screen
+    function showView(viewId) {
+      ["viewHome", "viewLobby", "viewGame", "viewGameOver"].forEach(id => {
+        document.getElementById(id).classList.toggle("hidden", id !== viewId);
+      });
+      if (viewId === "viewGame" && mapInstance) {
+        setTimeout(() => mapInstance.invalidateSize(), 200);
+      }
+    }
+
+    // Generate 4-Letter Room Code
+    function generateRoomCode() {
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+      let code = "";
+      for (let i = 0; i < 4; i++) {
+        code += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+      return code;
+    }
+
+    // Start Continuous Geolocation Tracking
+    function startGpsTracking() {
+      if (!("geolocation" in navigator)) {
+        showToast("GPS not supported on this device", "danger");
+        return;
+      }
+      if (geoWatchId !== null) return;
+
+      geoWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          currentGps = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            acc: Math.round(pos.coords.accuracy),
+            updatedAt: Date.now()
+          };
+          // If active Seeker, stream live GPS smoothly; if Hider, push when ping wave triggers
+          if (currentRoomCode && roomState && roomState.status === "playing") {
+            const me = roomState.players?.[myPlayerId];
+            if (me && me.role === "seeker") {
+              update(ref(db, `rooms/${currentRoomCode}/players/${myPlayerId}`), {
+                liveLat: currentGps.lat,
+                liveLng: currentGps.lng,
+                lastSeen: Date.now()
+              });
+            }
+          }
+        },
+        (err) => {
+          console.warn("GPS Watch error:", err);
+        },
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+      );
+    }
+
+    // Create New Host Lobby
+    document.getElementById("btnCreateLobby").addEventListener("click", async () => {
+      const nameInput = document.getElementById("inputPlayerName").value.trim();
+      if (!nameInput) {
+        showToast("Enter your Operator Name first", "danger");
+        return;
+      }
+      startGpsTracking();
+      const code = generateRoomCode();
+      const initialData = {
+        code,
+        hostId: myPlayerId,
+        status: "lobby",
+        pingIntervalSec: 300,
+        headStartSec: 180,
+        selectedSeekerId: null,
+        wheelSpin: null,
+        matchStartTime: null,
+        lastPingWaveAt: null,
+        players: {
+          [myPlayerId]: {
+            id: myPlayerId,
+            name: nameInput,
+            role: "hider",
+            liveLat: currentGps?.lat || 50.453,
+            liveLng: currentGps?.lng || -4.465,
+            pingLat: null,
+            pingLng: null,
+            lastPingAt: null
+          }
+        }
+      };
+
+      await set(ref(db, `rooms/${code}`), initialData);
+      subscribeToRoom(code);
+      showToast(`Lobby ${code} deployed`, "success");
+    });
+
+    // Join Existing Squad Lobby
+    document.getElementById("btnJoinLobby").addEventListener("click", async () => {
+      const nameInput = document.getElementById("inputPlayerName").value.trim();
+      const code = document.getElementById("inputRoomCode").value.trim().toUpperCase();
+      if (!nameInput) {
+        showToast("Enter your Operator Name first", "danger");
+        return;
+      }
+      if (code.length !== 4) {
+        showToast("Enter a valid 4-letter lobby code", "danger");
+        return;
+      }
+
+      const roomRef = ref(db, `rooms/${code}`);
+      const snap = await get(roomRef);
+      if (!snap.exists()) {
+        showToast(`Lobby ${code} not found`, "danger");
+        return;
+      }
+
+      startGpsTracking();
+      await update(ref(db, `rooms/${code}/players/${myPlayerId}`), {
+        id: myPlayerId,
+        name: nameInput,
+        role: "hider",
+        liveLat: currentGps?.lat || 50.453,
+        liveLng: currentGps?.lng || -4.465,
+        pingLat: null,
+        pingLng: null,
+        lastPingAt: null
+      });
+
+      subscribeToRoom(code);
+      showToast(`Joined squad ${code}`, "success");
+    });
+
+    // Subscribe to Real-Time Lobby State
+    function subscribeToRoom(code) {
+      if (roomUnsubscribe) roomUnsubscribe();
+      currentRoomCode = code;
+      const roomRef = ref(db, `rooms/${code}`);
+
+      // Clean up player node if they close browser completely
+      onDisconnect(ref(db, `rooms/${code}/players/${myPlayerId}`)).remove();
+
+      roomUnsubscribe = onValue(roomRef, (snapshot) => {
+        if (!snapshot.exists()) {
+          showToast("Lobby closed by host", "danger");
+          leaveRoomLocal();
+          return;
+        }
+        roomState = snapshot.val();
+        renderRoomState();
+      });
+    }
+
+    function leaveRoomLocal() {
+      if (roomUnsubscribe) {
+        roomUnsubscribe();
+        roomUnsubscribe = null;
+      }
+      if (gameTickInterval) {
+        clearInterval(gameTickInterval);
+        gameTickInterval = null;
+      }
+      currentRoomCode = null;
+      roomState = null;
+      showView("viewHome");
+    }
+
+    document.getElementById("btnLeaveLobby").addEventListener("click", async () => {
+      if (currentRoomCode) {
+        await remove(ref(db, `rooms/${currentRoomCode}/players/${myPlayerId}`));
+      }
+      leaveRoomLocal();
+    });
+
+    document.getElementById("btnCopyCode").addEventListener("click", () => {
+      if (!currentRoomCode) return;
+      navigator.clipboard?.writeText(currentRoomCode);
+      showToast(`Code ${currentRoomCode} copied`, "success");
+    });
+
+    // Host Settings Sync
+    document.getElementById("selectPingInterval").addEventListener("change", (e) => {
+      if (roomState?.hostId === myPlayerId && currentRoomCode) {
+        update(ref(db, `rooms/${currentRoomCode}`), { pingIntervalSec: Number(e.target.value) });
+      }
+    });
+
+    document.getElementById("selectHeadStart").addEventListener("change", (e) => {
+      if (roomState?.hostId === myPlayerId && currentRoomCode) {
+        update(ref(db, `rooms/${currentRoomCode}`), { headStartSec: Number(e.target.value) });
+      }
+    });
+
+    // ==================== SEEKER SPIN WHEEL ENGINE ====================
+    const WHEEL_COLORS = ["#10b981", "#06b6d4", "#f59e0b", "#f43f5e", "#8b5cf6", "#ec4899"];
+
+    function drawWheel(playersArr, rotationRad = 0) {
+      const canvas = document.getElementById("wheelCanvas");
+      const ctx = canvas.getContext("2d");
+      const cx = canvas.width / 2;
+      const cy = canvas.height / 2;
+      const radius = cx - 4;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (!playersArr.length) return;
+      const arc = (2 * Math.PI) / playersArr.length;
+
+      playersArr.forEach((player, i) => {
+        const angle = rotationRad + i * arc;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, radius, angle, angle + arc);
+        ctx.closePath();
+        ctx.fillStyle = WHEEL_COLORS[i % WHEEL_COLORS.length];
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#090d16";
+        ctx.stroke();
+
+        // Draw Player Name
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(angle + arc / 2);
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 12px 'JetBrains Mono', monospace";
+        ctx.fillText(player.name.slice(0, 10), radius - 14, 4);
+        ctx.restore();
+      });
+
+      // Center Hub
+      ctx.beginPath();
+      ctx.arc(cx, cy, 18, 0, 2 * Math.PI);
+      ctx.fillStyle = "#090d16";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#374151";
+      ctx.stroke();
+    }
+
+    function animateWheelToWinner(playersArr, winnerIndex, spinTimestamp) {
+      if (lastWheelSpinTimestamp === spinTimestamp) return;
+      lastWheelSpinTimestamp = spinTimestamp;
+
+      const arc = (2 * Math.PI) / playersArr.length;
+      // Pointer is at -Math.PI / 2 (12 o'clock)
+      const targetAngle = -Math.PI / 2 - (winnerIndex * arc + arc / 2);
+      const totalRotation = targetAngle + Math.PI * 2 * 6; // 6 full spins
+      const duration = 3600;
+      const start = performance.now();
+
+      document.getElementById("wheelStatusLabel").textContent = "SPINNING...";
+
+      function frame(now) {
+        const elapsed = now - start;
+        const t = Math.min(elapsed / duration, 1);
+        // Cubic ease-out
+        const ease = 1 - Math.pow(1 - t, 3);
+        const currentRot = totalRotation * ease;
+        drawWheel(playersArr, currentRot);
+
+        if (t < 1) {
+          requestAnimationFrame(frame);
+        } else {
+          document.getElementById("wheelStatusLabel").textContent = "LOCKED";
+          const winner = playersArr[winnerIndex];
+          if (winner) {
+            document.getElementById("selectedSeekerBanner").innerHTML =
+              `INITIAL SEEKER: <span class="text-rose-400 font-extrabold">${winner.name.toUpperCase()}</span>`;
+          }
+        }
+      }
+      requestAnimationFrame(frame);
+    }
+
+    // Host Triggers Wheel Spin
+    document.getElementById("btnSpinWheel").addEventListener("click", async () => {
+      if (!roomState || roomState.hostId !== myPlayerId) return;
+      const playersArr = Object.values(roomState.players || {});
+      if (playersArr.length < 2) {
+        showToast("Need at least 2 players to spin", "danger");
+        return;
+      }
+      const winnerIndex = Math.floor(Math.random() * playersArr.length);
+      const chosenSeeker = playersArr[winnerIndex];
+
+      // Update roles in Firebase so everyone syncs
+      const updates = {
+        selectedSeekerId: chosenSeeker.id,
+        wheelSpin: {
+          winnerIndex,
+          winnerId: chosenSeeker.id,
+          timestamp: Date.now()
+        }
+      };
+      playersArr.forEach(p => {
+        updates[`players/${p.id}/role`] = (p.id === chosenSeeker.id) ? "seeker" : "hider";
+      });
+
+      await update(ref(db, `rooms/${currentRoomCode}`), updates);
+    });
+
+    // Host Starts Match
+    document.getElementById("btnStartMatch").addEventListener("click", async () => {
+      if (!roomState || roomState.hostId !== myPlayerId || !roomState.selectedSeekerId) return;
+      const now = Date.now();
+      await update(ref(db, `rooms/${currentRoomCode}`), {
+        status: "playing",
+        matchStartTime: now,
+        lastPingWaveAt: now
+      });
+    });
+
+    // ==================== RENDER LOBBY & GAME VIEWS ====================
+    function renderRoomState() {
+      if (!roomState) return;
+      const isHost = roomState.hostId === myPlayerId;
+      const playersArr = Object.values(roomState.players || {});
+      const me = roomState.players?.[myPlayerId];
+
+      if (roomState.status === "lobby") {
+        showView("viewLobby");
+        document.getElementById("lobbyCodeDisplay").textContent = roomState.code;
+        document.getElementById("playerCountBadge").textContent = `${playersArr.length} ONLINE`;
+        document.getElementById("roleBadgeLobby").textContent = isHost ? "HOST COMMAND" : "SQUAD MEMBER";
+
+        // Sync dropdown values & lock for guests
+        const selPing = document.getElementById("selectPingInterval");
+        const selHead = document.getElementById("selectHeadStart");
+        selPing.value = String(roomState.pingIntervalSec || 300);
+        selHead.value = String(roomState.headStartSec || 180);
+        selPing.disabled = !isHost;
+        selHead.disabled = !isHost;
+
+        document.getElementById("hostControlsLobby").classList.toggle("hidden", !isHost);
+        document.getElementById("btnStartMatch").disabled = !roomState.selectedSeekerId;
+
+        // Render Wheel
+        if (roomState.wheelSpin && roomState.wheelSpin.timestamp !== lastWheelSpinTimestamp) {
+          animateWheelToWinner(playersArr, roomState.wheelSpin.winnerIndex, roomState.wheelSpin.timestamp);
+        } else if (!roomState.wheelSpin) {
+          drawWheel(playersArr, 0);
+          document.getElementById("selectedSeekerBanner").textContent =
+            playersArr.length < 2 ? "Waiting for at least 2 players..." : "Ready to spin for Seeker!";
+        }
+
+        // Render Roster
+        const list = document.getElementById("lobbyPlayerList");
+        list.innerHTML = "";
+        playersArr.forEach(p => {
+          const isSeeker = p.id === roomState.selectedSeekerId;
+          const li = document.createElement("li");
+          li.className = "flex items-center justify-between bg-obsidian border border-gray-800 rounded-xl px-3.5 py-2.5";
+          li.innerHTML = `
+            <div class="flex items-center gap-2.5">
+              <span class="w-2.5 h-2.5 rounded-full ${isSeeker ? "bg-rose-500" : "bg-emerald-400"}"></span>
+              <span class="text-sm font-semibold text-white">${p.name} ${p.id === myPlayerId ? "<span class='text-xs text-gray-500'>(You)</span>" : ""}</span>
+            </div>
+            <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded ${isSeeker ? "bg-rose-500/20 text-rose-400" : "bg-gray-800 text-gray-400"}">
+              ${isSeeker ? "SEEKER" : (p.id === roomState.hostId ? "HOST" : "HIDER")}
+            </span>
+          `;
+          list.appendChild(li);
+        });
+      }
+
+      if (roomState.status === "playing") {
+        showView("viewGame");
+        initTacticalMap();
+        updateGameplayHUD(playersArr, me, isHost);
+        startMatchLoop();
+      }
+
+      if (roomState.status === "gameover") {
+        showView("viewGameOver");
+        if (gameTickInterval) {
+          clearInterval(gameTickInterval);
+          gameTickInterval = null;
+        }
+      }
+    }
+
+    // ==================== LEAFLET TACTICAL MAP & PING WAVE ENGINE ====================
+    function initTacticalMap() {
+      if (mapInstance) return;
+      const startLat = currentGps?.lat || 50.453;
+      const startLng = currentGps?.lng || -4.465;
+
+      mapInstance = L.map("tacticalMap", {
+        zoomControl: false,
+        attributionControl: false
+      }).setView([startLat, startLng], 16);
+
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        className: "tactical-tiles"
+      }).addTo(mapInstance);
+    }
+
+    document.getElementById("btnRecenterMap").addEventListener("click", () => {
+      if (mapInstance && currentGps) {
+        mapInstance.setView([currentGps.lat, currentGps.lng], 17, { animate: true });
+      }
+    });
+
+    function updateGameplayHUD(playersArr, me, isHost) {
+      const hiders = playersArr.filter(p => p.role === "hider");
+      const seekers = playersArr.filter(p => p.role === "seeker");
+
+      document.getElementById("aliveHidersCount").textContent = hiders.length;
+      document.getElementById("activeSeekersCount").textContent = seekers.length;
+
+      // Check if all Hiders have been infected -> Game Over
+      if (isHost && playersArr.length >= 2 && hiders.length === 0) {
+        update(ref(db, `rooms/${currentRoomCode}`), { status: "gameover" });
+        return;
+      }
+
+      // Update My Role Card
+      const card = document.getElementById("gameStatusCard");
+      const badge = document.getElementById("myTeamBadge");
+      const btnTagged = document.getElementById("btnGotInfected");
+
+      if (me?.role === "seeker") {
+        card.className = "rounded-2xl p-3.5 border flex items-center justify-between bg-rose-950/35 border-rose-500/40";
+        badge.className = "text-[10px] font-mono font-extrabold uppercase tracking-widest px-2 py-0.5 rounded bg-rose-500 text-white";
+        badge.textContent = "SEEKER // HUNTER";
+        btnTagged.classList.add("opacity-40", "pointer-events-none");
+      } else {
+        card.className = "rounded-2xl p-3.5 border flex items-center justify-between bg-emerald-950/30 border-emerald-500/40";
+        badge.className = "text-[10px] font-mono font-extrabold uppercase tracking-widest px-2 py-0.5 rounded bg-emerald-500 text-obsidian";
+        badge.textContent = "HIDER // EVADE";
+        btnTagged.classList.remove("opacity-40", "pointer-events-none");
+      }
+
+      document.getElementById("btnForcePingHost").classList.toggle("hidden", !isHost);
+      document.getElementById("btnEndMatchHost").classList.toggle("hidden", !isHost);
+
+      // Update Map Markers
+      const activeIds = new Set();
+      playersArr.forEach(p => {
+        activeIds.add(p.id);
+        let lat = null;
+        let lng = null;
+
+        if (p.id === myPlayerId && currentGps) {
+          lat = currentGps.lat;
+          lng = currentGps.lng;
+        } else if (p.role === "seeker") {
+          // Seekers broadcast live coordinates
+          lat = p.liveLat;
+          lng = p.liveLng;
+        } else {
+          // Hiders appear at their last periodic GPS ping location
+          lat = p.pingLat;
+          lng = p.pingLng;
+        }
+
+        if (lat && lng && mapInstance) {
+          const isSeeker = p.role === "seeker";
+          const icon = L.divIcon({
+            className: "",
+            html: `<div class="w-4 h-4 ${isSeeker ? "marker-seeker" : "marker-hider"}"></div>`,
+            iconSize: [16, 16],
+            iconAnchor: [8, 8]
+          });
+
+          if (mapMarkers[p.id]) {
+            mapMarkers[p.id].setLatLng([lat, lng]);
+            mapMarkers[p.id].setIcon(icon);
+          } else {
+            mapMarkers[p.id] = L.marker([lat, lng], { icon })
+              .addTo(mapInstance)
+              .bindTooltip(`${p.name} (${isSeeker ? "SEEKER" : "PING"})`, {
+                permanent: true,
+                direction: "top",
+                offset: [0, -8],
+                className: "bg-gray-900 text-white border-gray-700 font-mono text-[10px] px-1.5 py-0.5 rounded"
+              });
+          }
+        }
+      });
+
+      // Remove disconnected markers
+      Object.keys(mapMarkers).forEach(id => {
+        if (!activeIds.has(id)) {
+          mapInstance.removeLayer(mapMarkers[id]);
+          delete mapMarkers[id];
+        }
+      });
+
+      // Update Squad Telemetry List
+      const list = document.getElementById("gamePlayerList");
+      list.innerHTML = "";
+      playersArr.forEach(p => {
+        const isSeeker = p.role === "seeker";
+        const pingAgo = p.lastPingAt ? `${Math.max(0, Math.floor((Date.now() - p.lastPingAt) / 1000))}s ago` : "Awaiting 1st ping";
+        const li = document.createElement("li");
+        li.className = "flex items-center justify-between bg-obsidian border border-gray-800/80 rounded-xl px-3 py-2 text-xs";
+        li.innerHTML = `
+          <span class="font-semibold ${isSeeker ? "text-rose-400" : "text-emerald-400"}">${p.name}</span>
+          <span class="font-mono text-[10px] text-gray-400">${isSeeker ? "LIVE SEEKER" : pingAgo}</span>
+        `;
+        list.appendChild(li);
+      });
+    }
+
+    // Countdown & Periodic GPS Ping Broadcast Loop
+    function startMatchLoop() {
+      if (gameTickInterval) return;
+
+      gameTickInterval = setInterval(async () => {
+        if (!roomState || roomState.status !== "playing") return;
+
+        const now = Date.now();
+        const headStartMs = (roomState.headStartSec || 180) * 1000;
+        const pingIntervalMs = (roomState.pingIntervalSec || 300) * 1000;
+        const elapsedSinceStart = now - (roomState.matchStartTime || now);
+
+        let remainingSec = 0;
+        if (elapsedSinceStart < headStartMs) {
+          // Still in initial Hiding Head-Start phase
+          remainingSec = Math.ceil((headStartMs - elapsedSinceStart) / 1000);
+          document.getElementById("phaseTitle").textContent = "Hiding Head-Start (Seekers Hold)";
+        } else {
+          // Active Hunt Phase: Calculate countdown to next ping wave
+          document.getElementById("phaseTitle").textContent = "Hunt Active • Pings Broadcasting";
+          const lastWave = roomState.lastPingWaveAt || (roomState.matchStartTime + headStartMs);
+          const elapsedSinceWave = now - lastWave;
+
+          if (elapsedSinceWave >= pingIntervalMs) {
+            // Host triggers new global ping wave timestamp
+            if (roomState.hostId === myPlayerId) {
+              await update(ref(db, `rooms/${currentRoomCode}`), { lastPingWaveAt: now });
+            }
+            remainingSec = Math.ceil(pingIntervalMs / 1000);
+          } else {
+            remainingSec = Math.ceil((pingIntervalMs - elapsedSinceWave) / 1000);
+          }
+
+          // If a new ping wave occurred that this Hider hasn't uploaded coordinates for yet, push GPS snapshot!
+          const me = roomState.players?.[myPlayerId];
+          if (me && me.role === "hider" && currentGps) {
+            const waveAnchor = Math.max(roomState.matchStartTime + headStartMs, roomState.lastPingWaveAt || 0);
+            if (!me.lastPingAt || me.lastPingAt < waveAnchor) {
+              await update(ref(db, `rooms/${currentRoomCode}/players/${myPlayerId}`), {
+                pingLat: currentGps.lat,
+                pingLng: currentGps.lng,
+                lastPingAt: now
+              });
+              showToast("GPS Ping transmitted to radar!", "info");
+            }
+          }
+        }
+
+        const mins = String(Math.floor(remainingSec / 60)).padStart(2, "0");
+        const secs = String(remainingSec % 60).padStart(2, "0");
+        const formatted = `${mins}:${secs}`;
+        document.getElementById("pingCountdownDisplay").textContent = formatted;
+        document.getElementById("pocketTimerText").textContent = formatted;
+      }, 1000);
+    }
+
+    // Hider Self-Reports Being Tagged -> Converts to Seeker
+    document.getElementById("btnGotInfected").addEventListener("click", async () => {
+      if (!currentRoomCode || !roomState) return;
+      await update(ref(db, `rooms/${currentRoomCode}/players/${myPlayerId}`), {
+        role: "seeker",
+        liveLat: currentGps?.lat || 50.453,
+        liveLng: currentGps?.lng || -4.465
+      });
+      showToast("You are now a SEEKER! Hunt the remaining hiders.", "danger");
+    });
+
+    // Host Force Ping Now
+    document.getElementById("btnForcePingHost").addEventListener("click", async () => {
+      if (roomState?.hostId === myPlayerId && currentRoomCode) {
+        await update(ref(db, `rooms/${currentRoomCode}`), {
+          matchStartTime: Date.now() - ((roomState.headStartSec || 180) * 1000),
+          lastPingWaveAt: Date.now()
+        });
+        showToast("Forced immediate GPS ping wave!", "success");
+      }
+    });
+
+    // Host End Match / Return to Lobby
+    document.getElementById("btnEndMatchHost").addEventListener("click", async () => {
+      if (roomState?.hostId === myPlayerId && currentRoomCode) {
+        await resetLobbyState();
+      }
+    });
+
+    document.getElementById("btnBackToLobbyAfterEnd").addEventListener("click", async () => {
+      if (roomState?.hostId === myPlayerId && currentRoomCode) {
+        await resetLobbyState();
+      } else {
+        showView("viewLobby");
+      }
+    });
+
+    async function resetLobbyState() {
+      const playersArr = Object.values(roomState.players || {});
+      const updates = {
+        status: "lobby",
+        selectedSeekerId: null,
+        wheelSpin: null,
+        matchStartTime: null,
+        lastPingWaveAt: null
+      };
+      playersArr.forEach(p => {
+        updates[`players/${p.id}/role`] = "hider";
+        updates[`players/${p.id}/pingLat`] = null;
+        updates[`players/${p.id}/pingLng`] = null;
+        updates[`players/${p.id}/lastPingAt`] = null;
+      });
+      await update(ref(db, `rooms/${currentRoomCode}`), updates);
+    }
+
+    // ==================== POCKET MODE (WAKE LOCK + OLED BLACKOUT) ====================
+    document.getElementById("btnEnterPocketMode").addEventListener("click", async () => {
+      document.getElementById("pocketModeOverlay").classList.remove("hidden");
+      try {
+        if ("wakeLock" in navigator) {
+          wakeLockSentinel = await navigator.wakeLock.request("screen");
+          document.getElementById("pocketStatusText").textContent = "WAKE LOCK ACTIVE • GPS STREAMING";
+        }
+      } catch (e) {
+        document.getElementById("pocketStatusText").textContent = "OLED DIMMED • KEEP TAB OPEN FOR GPS";
+      }
+    });
+
+    // Press & Hold 1.5s to Unlock Pocket Mode
+    const btnUnlock = document.getElementById("btnUnlockPocket");
+    const holdBar = document.getElementById("pocketHoldBar");
+    let holdTimer = null;
+    let holdProgress = 0;
+
+    function startHold(e) {
+      e.preventDefault();
+      holdProgress = 0;
+      holdTimer = setInterval(() => {
+        holdProgress += 5;
+        holdBar.style.width = `${holdProgress}%`;
+        if (holdProgress >= 100) {
+          clearInterval(holdTimer);
+          holdBar.style.width = "0%";
+          document.getElementById("pocketModeOverlay").classList.add("hidden");
+          if (wakeLockSentinel) {
+            wakeLockSentinel.release().catch(() => {});
+            wakeLockSentinel = null;
+          }
+        }
+      }, 75);
+    }
+
+    function cancelHold() {
+      clearInterval(holdTimer);
+      holdProgress = 0;
+      holdBar.style.width = "0%";
+    }
+
+    btnUnlock.addEventListener("touchstart", startHold, { passive: false });
+    btnUnlock.addEventListener("touchend", cancelHold);
+    btnUnlock.addEventListener("mousedown", startHold);
+    btnUnlock.addEventListener("mouseup", cancelHold);
+    btnUnlock.addEventListener("mouseleave", cancelHold);
+  </script>
+</body>
+</html>
