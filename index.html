@@ -231,6 +231,18 @@
 
         <!-- Host Action Buttons -->
         <div id="hostControlsLobby" class="w-full mt-3 flex flex-col gap-2">
+          <!-- Admin-Only Solo Test Bot Toggle -->
+          <div class="flex items-center justify-between bg-obsidian/90 border border-cyan-500/30 rounded-xl px-3.5 py-2.5">
+            <div>
+              <span class="text-[11px] font-mono font-bold text-cyan-400 block">ADMIN SOLO TEST</span>
+              <span class="text-[10px] text-gray-400">Adds <strong class="text-gray-200">thecbamw bot</strong> to wheel &amp; radar</span>
+            </div>
+            <button id="btnToggleTestBot"
+              class="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/50 text-cyan-300 font-mono font-bold text-xs active:scale-95 transition">
+              + ADD TEST BOT
+            </button>
+          </div>
+
           <button id="btnSpinWheel"
             class="w-full py-3 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-400 hover:to-amber-400 text-white font-extrabold text-sm tracking-wide shadow-lg shadow-rose-500/20 active:scale-[0.98] transition">
             SPIN SEEKER WHEEL
@@ -759,6 +771,16 @@
         document.getElementById("hostControlsLobby").classList.toggle("hidden", !isHost);
         document.getElementById("btnStartMatch").disabled = !roomState.selectedSeekerId;
 
+        // Update Admin-Only Test Bot Button State
+        const hasBot = Boolean(roomState.players?.bot_thecbamw);
+        const btnBot = document.getElementById("btnToggleTestBot");
+        if (btnBot) {
+          btnBot.textContent = hasBot ? "✕ REMOVE BOT" : "+ ADD TEST BOT";
+          btnBot.className = hasBot
+            ? "px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-300 font-mono font-bold text-xs active:scale-95 transition"
+            : "px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/50 text-cyan-300 font-mono font-bold text-xs active:scale-95 transition";
+        }
+
         // Render Wheel
         if (roomState.wheelSpin && roomState.wheelSpin.timestamp !== lastWheelSpinTimestamp) {
           animateWheelToWinner(playersArr, roomState.wheelSpin.winnerIndex, roomState.wheelSpin.timestamp);
@@ -773,12 +795,17 @@
         list.innerHTML = "";
         playersArr.forEach(p => {
           const isSeeker = p.id === roomState.selectedSeekerId;
+          const isBot = Boolean(p.isBot);
           const li = document.createElement("li");
           li.className = "flex items-center justify-between bg-obsidian border border-gray-800 rounded-xl px-3.5 py-2.5";
           li.innerHTML = `
             <div class="flex items-center gap-2.5">
               <span class="w-2.5 h-2.5 rounded-full ${isSeeker ? "bg-rose-500" : "bg-emerald-400"}"></span>
-              <span class="text-sm font-semibold text-white">${p.name} ${p.id === myPlayerId ? "<span class='text-xs text-gray-500'>(You)</span>" : ""}</span>
+              <span class="text-sm font-semibold text-white">
+                ${p.name}
+                ${p.id === myPlayerId ? "<span class='text-xs text-gray-500'>(You)</span>" : ""}
+                ${isBot ? "<span class='ml-1.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'>BOT</span>" : ""}
+              </span>
             </div>
             <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded ${isSeeker ? "bg-rose-500/20 text-rose-400" : "bg-gray-800 text-gray-400"}">
               ${isSeeker ? "SEEKER" : (p.id === roomState.hostId ? "HOST" : "HIDER")}
@@ -787,43 +814,64 @@
           list.appendChild(li);
         });
       }
-
-      if (roomState.status === "playing") {
-        showView("viewGame");
-        initTacticalMap();
-        updateGameplayHUD(playersArr, me, isHost);
-        startMatchLoop();
+    // Host Triggers Wheel Spin
+    document.getElementById("btnSpinWheel").addEventListener("click", async () => {
+      if (!roomState || roomState.hostId !== myPlayerId) return;
+      const playersArr = Object.values(roomState.players || {});
+      if (playersArr.length < 2) {
+        showToast("Need at least 2 players to spin", "danger");
+        return;
       }
+      const winnerIndex = Math.floor(Math.random() * playersArr.length);
+      const chosenSeeker = playersArr[winnerIndex];
 
-      if (roomState.status === "gameover") {
-        showView("viewGameOver");
-        if (gameTickInterval) {
-          clearInterval(gameTickInterval);
-          gameTickInterval = null;
+      // Update roles in Firebase so everyone syncs
+      const updates = {
+        selectedSeekerId: chosenSeeker.id,
+        wheelSpin: {
+          winnerIndex,
+          winnerId: chosenSeeker.id,
+          timestamp: Date.now()
         }
-      }
-    }
+      };
+      playersArr.forEach(p => {
+        updates[`players/${p.id}/role`] = (p.id === chosenSeeker.id) ? "seeker" : "hider";
+      });
 
-    // ==================== LEAFLET TACTICAL MAP & PING WAVE ENGINE ====================
-    function initTacticalMap() {
-      if (mapInstance) return;
-      const startLat = currentGps?.lat || 50.453;
-      const startLng = currentGps?.lng || -4.465;
+      await update(ref(db, `rooms/${currentRoomCode}`), updates);
+    });
 
-      mapInstance = L.map("tacticalMap", {
-        zoomControl: false,
-        attributionControl: false
-      }).setView([startLat, startLng], 16);
+    // Admin-Only Toggle for "thecbamw bot"
+    document.getElementById("btnToggleTestBot").addEventListener("click", async () => {
+      if (!roomState || roomState.hostId !== myPlayerId || !currentRoomCode) return;
+      const botId = "bot_thecbamw";
+      const exists = Boolean(roomState.players?.[botId]);
 
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        className: "tactical-tiles"
-      }).addTo(mapInstance);
-    }
-
-    document.getElementById("btnRecenterMap").addEventListener("click", () => {
-      if (mapInstance && currentGps) {
-        mapInstance.setView([currentGps.lat, currentGps.lng], 17, { animate: true });
+      if (exists) {
+        const updates = {
+          [`players/${botId}`]: null
+        };
+        if (roomState.selectedSeekerId === botId) {
+          updates.selectedSeekerId = null;
+          updates.wheelSpin = null;
+        }
+        await update(ref(db, `rooms/${currentRoomCode}`), updates);
+        showToast("Removed thecbamw bot from lobby", "info");
+      } else {
+        const baseLat = currentGps?.lat || 50.453;
+        const baseLng = currentGps?.lng || -4.465;
+        await update(ref(db, `rooms/${currentRoomCode}/players/${botId}`), {
+          id: botId,
+          name: "thecbamw bot",
+          isBot: true,
+          role: "hider",
+          liveLat: baseLat + 0.0012,
+          liveLng: baseLng + 0.0012,
+          pingLat: null,
+          pingLng: null,
+          lastPingAt: null
+        });
+        showToast("Added thecbamw bot to spin wheel!", "success");
       }
     });
 
@@ -975,103 +1023,31 @@
               showToast("GPS Ping transmitted to radar!", "info");
             }
           }
-        }
 
-        const mins = String(Math.floor(remainingSec / 60)).padStart(2, "0");
-        const secs = String(remainingSec % 60).padStart(2, "0");
-        const formatted = `${mins}:${secs}`;
-        document.getElementById("pingCountdownDisplay").textContent = formatted;
-        document.getElementById("pocketTimerText").textContent = formatted;
-      }, 1000);
-    }
+          // Host simulates GPS movement & ping waves for "thecbamw bot" during solo testing
+          const bot = roomState.players?.bot_thecbamw;
+          if (roomState.hostId === myPlayerId && bot) {
+            const anchorLat = currentGps?.lat || 50.453;
+            const anchorLng = currentGps?.lng || -4.465;
+            const driftLat = anchorLat + Math.sin(now / 12000) * 0.0015;
+            const driftLng = anchorLng + Math.cos(now / 12000) * 0.0015;
 
-    // Hider Self-Reports Being Tagged -> Converts to Seeker
-    document.getElementById("btnGotInfected").addEventListener("click", async () => {
-      if (!currentRoomCode || !roomState) return;
-      await update(ref(db, `rooms/${currentRoomCode}/players/${myPlayerId}`), {
-        role: "seeker",
-        liveLat: currentGps?.lat || 50.453,
-        liveLng: currentGps?.lng || -4.465
-      });
-      showToast("You are now a SEEKER! Hunt the remaining hiders.", "danger");
-    });
-
-    // Host Force Ping Now
-    document.getElementById("btnForcePingHost").addEventListener("click", async () => {
-      if (roomState?.hostId === myPlayerId && currentRoomCode) {
-        await update(ref(db, `rooms/${currentRoomCode}`), {
-          matchStartTime: Date.now() - ((roomState.headStartSec || 180) * 1000),
-          lastPingWaveAt: Date.now()
-        });
-        showToast("Forced immediate GPS ping wave!", "success");
-      }
-    });
-
-    // Host End Match / Return to Lobby
-    document.getElementById("btnEndMatchHost").addEventListener("click", async () => {
-      if (roomState?.hostId === myPlayerId && currentRoomCode) {
-        await resetLobbyState();
-      }
-    });
-
-    document.getElementById("btnBackToLobbyAfterEnd").addEventListener("click", async () => {
-      if (roomState?.hostId === myPlayerId && currentRoomCode) {
-        await resetLobbyState();
-      } else {
-        showView("viewLobby");
-      }
-    });
-
-    async function resetLobbyState() {
-      const playersArr = Object.values(roomState.players || {});
-      const updates = {
-        status: "lobby",
-        selectedSeekerId: null,
-        wheelSpin: null,
-        matchStartTime: null,
-        lastPingWaveAt: null
-      };
-      playersArr.forEach(p => {
-        updates[`players/${p.id}/role`] = "hider";
-        updates[`players/${p.id}/pingLat`] = null;
-        updates[`players/${p.id}/pingLng`] = null;
-        updates[`players/${p.id}/lastPingAt`] = null;
-      });
-      await update(ref(db, `rooms/${currentRoomCode}`), updates);
-    }
-
-    // ==================== POCKET MODE (WAKE LOCK + OLED BLACKOUT) ====================
-    document.getElementById("btnEnterPocketMode").addEventListener("click", async () => {
-      document.getElementById("pocketModeOverlay").classList.remove("hidden");
-      try {
-        if ("wakeLock" in navigator) {
-          wakeLockSentinel = await navigator.wakeLock.request("screen");
-          document.getElementById("pocketStatusText").textContent = "WAKE LOCK ACTIVE • GPS STREAMING";
-        }
-      } catch (e) {
-        document.getElementById("pocketStatusText").textContent = "OLED DIMMED • KEEP TAB OPEN FOR GPS";
-      }
-    });
-
-    // Press & Hold 1.5s to Unlock Pocket Mode
-    const btnUnlock = document.getElementById("btnUnlockPocket");
-    const holdBar = document.getElementById("pocketHoldBar");
-    let holdTimer = null;
-    let holdProgress = 0;
-
-    function startHold(e) {
-      e.preventDefault();
-      holdProgress = 0;
-      holdTimer = setInterval(() => {
-        holdProgress += 5;
-        holdBar.style.width = `${holdProgress}%`;
-        if (holdProgress >= 100) {
-          clearInterval(holdTimer);
-          holdBar.style.width = "0%";
-          document.getElementById("pocketModeOverlay").classList.add("hidden");
-          if (wakeLockSentinel) {
-            wakeLockSentinel.release().catch(() => {});
-            wakeLockSentinel = null;
+            if (bot.role === "seeker") {
+              await update(ref(db, `rooms/${currentRoomCode}/players/bot_thecbamw`), {
+                liveLat: driftLat,
+                liveLng: driftLng
+              });
+            } else {
+              const waveAnchor = Math.max(roomState.matchStartTime + headStartMs, roomState.lastPingWaveAt || 0);
+              if (!bot.lastPingAt || bot.lastPingAt < waveAnchor) {
+                await update(ref(db, `rooms/${currentRoomCode}/players/bot_thecbamw`), {
+                  pingLat: driftLat,
+                  pingLng: driftLng,
+                  lastPingAt: now
+                });
+                showToast("thecbamw bot broadcasted a GPS ping!", "info");
+              }
+            }
           }
         }
       }, 75);
